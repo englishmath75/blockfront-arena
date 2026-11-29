@@ -1,4 +1,10 @@
 import * as T from 'three';
+import {skinDesign} from './skin-design.js';
+import {receiverParts} from './receiver-parts.js';
+import {installChaosCore} from './chaos-core.js';
+import {teamProjection} from './team-projection.js';
+import knifeFamilies from './melee-families.json' with {type:'json'};
+const knifeShapes=new Set(Object.keys(knifeFamilies));
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 import {buildVandalShell} from './vandal-shell.js';
 import mirrored from './mirrored-chromas.json' with { type: 'json' };
@@ -47,7 +53,7 @@ async function readSections(url) {
     }
     return strips;
   });
-  return { image, columns, w, h, left, right, top, bottom };
+  return { image, pixels, columns, w, h, left, right, top, bottom };
 }
 function sectionData(url) {
   if (!sections.has(url)) {
@@ -141,6 +147,8 @@ export async function fitSkinOutline(root, url, skin) {
     nearest.set(key, found.bone);
     return found.bone;
   }
+  const surface=skinDesign(skin);
+  const contourWidth=surface ? .91 + .18*surface.contrast + .12*surface.grain : 1;
   const animatedPlates =
     skin?.motionOn &&
     ['singularityep9', 'araxys', 'rogue', 'champions2023', 'reaver', 'elderflame'].includes(skin.banner);
@@ -186,7 +194,7 @@ export async function fitSkinOutline(root, url, skin) {
           lower = (neighbor[1] + strip[1]) * 0.5;
         const cy = (upper + lower) * 0.5,
           ry = (lower - upper) * 0.5;
-        const rz = Math.max(unit * 0.4, Math.min(size.z * 0.5, unit * ry * 0.84, size.x * 0.047));
+        const rz = Math.max(unit * 0.4, Math.min(size.z * 0.5, unit * ry * 0.84 * contourWidth, size.x * 0.047 * contourWidth));
         for (const [vertical, lateral] of circle) {
           const py = cy - vertical * ry;
           point.set(worldX(x + edge), worldY(py), center.z + lateral * rz).applyMatrix4(group.transform);
@@ -214,7 +222,7 @@ export async function fitSkinOutline(root, url, skin) {
   map.anisotropy = 8;
   map.colorSpace = T.SRGBColorSpace;
   map.needsUpdate = true;
-  const material = new T.MeshStandardMaterial({ map, roughness: 0.48, metalness: 0.17, side: T.DoubleSide });
+  const material = new T.MeshStandardMaterial({ map, roughness: surface?.roughness ?? .48, metalness: surface?.metalness ?? .17, side: T.DoubleSide });
   const invisible = new T.MeshBasicMaterial({ visible: false }),
     meshes = [];
   const hinge=butterflyHinge(skin,art,worldX,worldY,center);
@@ -254,14 +262,17 @@ export async function fitSkinOutline(root, url, skin) {
   }
   if(spare.children.length){reserveSocket.add(spare);root.userData.spareMagazine=spare;}
   const mount = attachment(art.left + (art.right - art.left) * 0.52, art.top + (art.bottom - art.top) * 0.15);
-  const releaseParts=collectionParts(root,mount,skin,bounds,muzzleLeft,(art.bottom-art.top)/(art.right-art.left));
+  const aspect=(art.bottom-art.top)/(art.right-art.left);
+  const releaseCore=skin?.banner==='preludetochaos' && skin.motionOn && !knifeShapes.has(skin.id) ? installChaosCore(root,mount,skin,bounds,muzzleLeft,aspect) : null;
+  const releaseParts=skin?.banner==='vct' ? teamProjection(root,mount,skin,bounds,muzzleLeft,art.pixels) :
+    collectionParts(root,mount,skin,bounds,muzzleLeft,aspect) ?? (!knifeShapes.has(skin?.id) && receiverParts(root,mount,skin,bounds,muzzleLeft,aspect));
   const releaseTrim =
     skin &&
     buildVandalTrim(root, mount, skin, bounds, muzzleLeft, (art.bottom - art.top) / (art.right - art.left));
   return () => {
     delete root.userData.foldBlade;
     spare.removeFromParent();
-    releaseTrim?.();releaseParts?.();
+    releaseTrim?.();if(releaseParts)releaseParts();releaseCore?.();
     for (const mesh of meshes) {
       mesh.removeFromParent();
       mesh.geometry.dispose();

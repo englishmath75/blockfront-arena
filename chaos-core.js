@@ -7,7 +7,7 @@ const pulse = (a,b,c,d,t) => smooth(a,b,t)*(1-smooth(c,d,t));
 // A machined socket, split housing and loose power cell share the receiver's
 // coordinates. The cell travels in 3D and is occluded by the agent's fingers.
 export function installChaosCore(root, mount, skin, box, muzzleLeft, aspect) {
-  if (skin?.id !== '522a264e-4ca7-adb0-6cf1-28b2ef938727') return;
+  if (skin?.banner!=='preludetochaos') return;
   const length=box.max.x-box.min.x, center=box.getCenter(new T.Vector3());
   const assembly=new T.Group(), chamber=new T.Group();
   assembly.applyMatrix4(mount.matrixWorld.clone().invert().multiply(root.matrixWorld));

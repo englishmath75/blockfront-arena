@@ -1,6 +1,9 @@
 import { fitSkinOutline, muzzleAtMinX, muzzleSocket } from './skin-outline.js';
 import { recordedAction } from './recorded-weapon.js';
-import { motionAction, sampleMotion } from './weapon-motion.js';
+import {observerHandling} from './observer-handling.js';
+import {skinDesign,rigClock} from './skin-design.js';
+import {strikeVisual} from './skin-strike.js';
+import { motionAction, sampleMotion, premiumMotion } from './weapon-motion.js';
 import {skillHandling} from './skill-handling.js';
 import { lightViewmodel } from './viewmodel-light.js';
 import { fieldProp } from './agent-fields.js';
@@ -208,13 +211,16 @@ export function character(parent,name,spectral=null) {
         right = body.getObjectByName('R_Thigh');
       })
       .catch(() => {});
+  let remoteFx,handling;
   const castAgents=new Set(['게코','페이드','브리치','데드록','테호','브림스톤','아이소','클로브','네온','요루','웨이레이','세이지','레이나','오멘','제트']);
-  const animate = (time, stride, revealed = false, weaponKey, skin, attack, pitch=0,skill) => {
+  const animate = (time, stride, revealed = false, weaponKey, skin, attack, pitch=0,skill,slot=weaponKey,player) => {
     const utility=castAgents.has(name)?skill:null;
     const stamp = utility?'skill/'+utility:(weaponKey ?? '') + '/' + (skin?.profileKey ?? '');
     if (mixer) {
       if (grip && weaponKey && selected !== stamp) {
         selected = stamp;
+        handling?.dispose();handling=null;
+        remoteFx?.dispose();remoteFx=null;
         disposeHeld?.();
         disposeHeld = null;
         held?.removeFromParent();
@@ -243,6 +249,8 @@ export function character(parent,name,spectral=null) {
               if(held.getObjectByName('Muzzle') || held.getObjectByName('MuzzlePoint'))
                 held.userData.forwardYaw=muzzleAtMinX(held)?-Math.PI/2:Math.PI/2;
               grip.add(held);
+              handling=observerHandling(body,held,slot,skin,library.models[weaponKey]?.actions??library.models[slot]?.actions,g.animations,WEAPONS[slot],inspectLength(slot,skin),time);
+              if(skin)remoteFx=strikeVisual(held,slot,skin,muzzleSocket(held));
             })
             .catch(() => {});
       }
@@ -254,17 +262,20 @@ export function character(parent,name,spectral=null) {
           mesh.renderOrder = revealed ? 12 : 0;
         }
       }
+      handling?.restore();
       mixer.setTime(time);
       if(held?.userData.forwardYaw!==undefined){
         parent.getWorldQuaternion(bodyRotation);grip.getWorldQuaternion(gripRotation);
         aimRotation.setFromEuler(aimEuler.set(pitch,held.userData.forwardYaw,0));
         held.quaternion.copy(gripRotation.invert()).multiply(bodyRotation).multiply(aimRotation);
       }
-      if (held && attack?.weapon === 'melee') {
+      if (held && slot==='melee' && attack?.weapon === 'melee') {
         const t = Math.max(0, Math.min(1, (time - attack.at) / (attack.alt ? 0.62 : 0.44)));
         held.rotation.z = (attack.alt ? 0.32 : 1.25) * Math.sin(t * Math.PI) * (attack.combo % 2 ? 1 : -1);
         held.rotation.x = attack.alt ? -0.65 * Math.sin(t * Math.PI) : 0;
       }
+      handling?.update(player,time);
+      remoteFx?.update(attack?.weapon===slot ? time-attack.at : Infinity,attack?.at??0,attack?.alt);
       if (left && right && stride) {
         left.rotation.x += Math.sin(time * 11) * stride * 0.3;
         right.rotation.x -= Math.sin(time * 11) * stride * 0.3;
@@ -273,6 +284,8 @@ export function character(parent,name,spectral=null) {
   };
   animate.dispose = () => {
     selected = null;
+    handling?.dispose();handling=null;
+    remoteFx?.dispose();remoteFx=null;
     disposeHeld?.();
     disposeHeld = null;
     held?.removeFromParent();
@@ -475,6 +488,7 @@ export function firstPerson() {
     model.rig.removeFromParent();
     model.armMixer.stopAllAction();
     model.gunMixer.stopAllAction();
+    model.strikeFx?.dispose();
     model.disposeSkin?.();
     model.weapon.userData.release?.();
     model.bow?.dispose();
@@ -587,11 +601,14 @@ export function firstPerson() {
         ? Array.from({ length: 5 }, (_, i) => weapon.getObjectByName('Knife' + (i + 1)))
         : null;
     state = { stamp, rig, weapon, eye, muzzle,beamTip:skill==='오버드라이브'?rig.getObjectByName('R_Index3'):null, spark, knives, disposeSkin, armMixer, gunMixer, poses,
+      design:!skill && skin?.motionOn ? skinDesign(skin) : undefined,
+      sharedClips:new Set(['inspect','equip','reload'].filter(tag=>actions[tag]?.arms===fallback[tag]?.arms && actions[tag]?.armFile===fallback[tag]?.armFile)),
+      strikeFx:!skill && skin ? strikeVisual(weapon,gun,skin,muzzle) : null,
       supportHand:rig.getObjectByName('L_Hand'),
       gesture:skill && !native?.idle && !usesBow(skill)?authoredHandling(rig,weapon,eye,skill)??skillHandling(rig,weapon,eye,skill):null,
       bow:usesBow(skill)?bowPresentation(rig,weapon,skill,eye):null,
       articulation:skill ? null : skinArticulation(rig,weapon,gun,skin,actions,fallback),
-      core:skill ? null : coreHandling(rig,weapon),
+      core:!skill && gun==='vandal' ? coreHandling(rig,weapon) : null,
       grip:skill ? null : firearmGrip(rig,weapon,gun),
       contact:skin && !skill ? gripContact(rig,weapon) : null,
       fingers: bindFingers(rig), equip: requestedAt };
@@ -684,7 +701,9 @@ export function firstPerson() {
       const customCore=state.core && (tag==='reload' || tag==='inspect' || tag==='equip');
       const guided=signatureTrack(skin,gun,tag);
       const floatingLoad=guided && tag==='reload' && ['kuronami','chronovoid'].includes(skin.banner);
-      pose(customCore || floatingLoad?'idle':tag,T.MathUtils.clamp(ratio,0,1));
+      const sourceRatio=!guided && !customCore && state.design && state.sharedClips.has(tag) && (tag!=='inspect' || skin?.inspectOn!==false)
+        ? rigClock(state.design,tag,ratio) : ratio;
+      pose(customCore || floatingLoad?'idle':tag,T.MathUtils.clamp(sourceRatio,0,1));
       if(!customCore)state.articulation?.update(bladeAttack && tag===attackPose ? attackName : tag,ratio,age);
       if (!customCore && !skill && skin && (tag==='inspect' || tag==='reload' || tag==='equip'))
         if(guided || !state.fingers.apply(skin, tag, ratio))state.contact?.apply(ratio);
@@ -696,12 +715,13 @@ export function firstPerson() {
       state.weapon.userData.animate?.(now,tag,ratio,p.pulseMode);
       state.weapon.userData.drawGlow?.(tag,ratio);
       state.weapon.userData.foldBlade?.(tag,ratio);
-      state.core?.update(tag,ratio,now);
+      if(state.core)state.core.update(tag,ratio,now);
+      else if(state.weapon.userData.chaosCore?.enabled)state.weapon.userData.chaosCore.update(tag,ratio,now);
       if(!customCore)state.grip?.update(tag,ratio,skin,p.ads);
       state.gesture?.update(tag,ratio,now);
       state.bow?.update(charge,tag,ratio);
       state.weapon.userData.collectionUpdate?.(tag,ratio,now,state.supportHand);
-      if(state.weapon.userData.spareMagazine)state.weapon.userData.spareMagazine.visible=!customCore && !floatingLoad && tag==='reload' && ratio>.12 && ratio<.82;
+      if(state.weapon.userData.spareMagazine)state.weapon.userData.spareMagazine.visible=!customCore && !floatingLoad && tag==='reload' && sourceRatio>.12 && sourceRatio<.82;
       if (state.knives) {
         const mag = p.kit.special?.mag ?? 0;
         state.knives.forEach((knife, i) => {
@@ -716,7 +736,7 @@ export function firstPerson() {
         cam.position.z=aimPoint.z;
         cam.position.y=aimPoint.y+(gun==='headhunter'?.052:.083);
       }
-      const sample = !guided && !customCore && !skill && sampleMotion(motionAction(skin, tag), ratio);
+      const sample = !guided && !customCore && !skill && !premiumMotion(skin,tag) && sampleMotion(motionAction(skin, tag), ratio);
       if (sample) {
         // The capture measures the foreground relative to the playfield. Move the first-person
         // camera only; movement, crosshair, and hit envelopes remain in world coordinates.
@@ -736,7 +756,8 @@ export function firstPerson() {
         if(gun!=='melee'){cam.position.z-=.057;cam.position.y-=.032;}
       }
       cam.fov = p.ads ? 43 : skill ? 59 : gun==='melee'?67:58;
-      state.spark.visible = !skill && !['melee', 'blades'].includes(gun) && age >= 0 && age < 0.072;
+      state.strikeFx?.update(strike?.weapon===gun ? age : Infinity,p.shot,strike?.alt);
+      state.spark.visible = !state.strikeFx && !skill && !['melee', 'blades'].includes(gun) && age >= 0 && age < 0.072;
       return true;
     },
     async warmSkills(renderer,p,gun,skin,skills,now,reload,isCurrent){

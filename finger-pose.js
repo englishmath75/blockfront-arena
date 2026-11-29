@@ -1,6 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 import grips from './reference-grips.json' with {type:'json'};
 import phases from './reference-phases.json' with {type:'json'};
+import {premiumMotion} from './weapon-motion.js';
+import premiumHands from './premium-fingers.json' with {type:'json'};
 import footage from './finger-motion.json' with { type: 'json' };
 
 // Directions are measured in the filmed hand's palm coordinates. This lets the
@@ -29,7 +31,7 @@ export function bindFingers(rig) {
       previous.clear();
     },
     apply(skin, tag, progress) {
-      const frames = skin.motionOn && footage[skin.id]?.[tag], bank=grips[skin.id], timed=phases[skin.id]?.[tag];
+      const frames = skin.motionOn && (footage[skin.id]?.[tag] ?? (premiumMotion(skin,tag) && premiumHands[skin.id]?.[tag])),  bank=grips[skin.id], timed=phases[skin.id]?.[tag];
       if(!frames && !bank && !timed)return;
       const at=Math.max(0,Math.min(1,progress))*((frames?.length??1)-1),first=Math.floor(at);
       eye?.getWorldPosition(eyeAt);

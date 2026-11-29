@@ -1,8 +1,10 @@
+import {skinSoundPlan,playFoley} from './skin-foley.js';
 import {sculptedFinisher,prepareVolumes} from './sculpted-finisher.js';
 import { recordedAction } from './recorded-weapon.js';
-import { motionAction } from './weapon-motion.js';
+import { motionAction,teamMotion,premiumMotion } from './weapon-motion.js';
 import { arenaFinisher } from './arena-finisher.js';
 import { finishLighting, prepareFinishLighting } from './finish-lighting.js';
+import showcaseDischarges from './showcase-shots.json' with {type:'json'};
 import shots from './shot-matches.json' with { type: 'json' };
 import filmed from './finisher-frames.json' with { type: 'json' };
 import * as T from 'three';
@@ -15,6 +17,8 @@ let reloadSource,
 const path = '/weapon-audio/';
 const performanceAudio=take=>'/performances/'+take.key+'.ogg'+(take.key.endsWith('-fire')?'?v=13':'');
 function discharge(s) {
+  const take=showcaseDischarges[s.id];
+  if(s.soundOn && take && s.level>=take[0])return path+s.id+'-showcase.ogg';
   if (s.soundOn && shots[s.id] && s.level>=shots[s.id][0]) return path+s.id+'-discharge.ogg';
 }
 const rogue = '1b9b0131-42fe-b6a7-d212-699b342ba642';
@@ -31,7 +35,13 @@ const showcaseShots = new Map([
 ]);
 const shotIndices=new Map();
 const checkedHandling=new Set(['db91451c-4309-2c8c-eded-bf842d844e52','148d7f02-4259-9c17-a1a4-6fa220a56551','8e762a1f-4102-b7ce-d6a0-9690c5bfe160','d8d5d7a1-4d81-8560-54bc-0692ab40f69b']);
-const motionAudio=(skin,action)=>'/motion/'+skin.id+'-'+action+'.ogg'+(checkedHandling.has(skin.id)?'?v=18':'');
+function motionAudio(skin,action){
+  const review=premiumMotion(skin,action);
+  if(review && review===motionAction(skin,action))return review.audio ? '/motion/'+skin.id+'-review-'+action+'.ogg' : undefined;
+  const team=teamMotion(skin,action);
+  const prefix=team && motionAction(skin,action)===team ? '-team-' : '-';
+  return '/motion/'+skin.id+prefix+action+'.ogg'+(checkedHandling.has(skin.id)?'?v=18':'');
+}
 export function referenceCues(s, action) {
   if (action === 'shot' && s.soundOn) {
     if (s.level>=2 && showcaseShots.has(s.id)) return showcaseShots.get(s.id);
@@ -56,7 +66,14 @@ export const palettes = {
   chaos: '#c88dff',
   ion: '#57deff',
 };
-export function prepareSkin(s,context) {
+function eventLibrary(){
+  return loading ??= fetch('/weapon-audio/events.json?v=1.2')
+    .then(r=>{if(!r.ok)throw Error(r.status);return r.json();})
+    .then(v=>{library=v;localFiles=new Set(v.local);return true;})
+    .catch(()=>{loading=undefined;return false;});
+}
+const animatedFoley=new Set();
+export function prepareSkin(s,context,gun) {
   if (!s) return;
   if (s.finishOn && filmed[s.family]) {
     void prepareFinishLighting();void prepareVolumes();
@@ -66,25 +83,21 @@ export function prepareSkin(s,context) {
   const references=referenceCues(s,'shot');
   for(const src of references)if(context)void decodeCue(context,src);else prime(src);
   for(const src of referenceCues(s,'reload'))prime(src);
-  loading ??= fetch('/weapon-audio/events.json?v=1.2')
-    .then((r) => {
-      if (r.ok) return r.json();
-    })
-    .then((v) => {
-      library = v;
-      localFiles = new Set(v?.local);
-    })
-    .catch(() => {
-      loading = null;
-    });
+  const ready=eventLibrary();
+  if(gun && context){
+    for(const action of gun==='melee'?['light','heavy','equip','inspect']:['shot','reload','equip','inspect']){
+      const plan=skinSoundPlan(s,gun,action);
+      if(plan)void decodeCue(context,plan.url);
+    }
+  }
   for (const a of ['fire', 'reload', 'equip','inspect']) {
     if ((a==='fire' && references.length) || referenceCues(s,a).length) continue;
     const f = recordedAction(s, a, true);
     if (f) prime(performanceAudio(f));
-    else if (motionAction(s,a)) prime(motionAudio(s,a));
+    else if (motionAction(s,a)){const src=motionAudio(s,a);if(src)prime(src);}
   }
   if (s.performance) for (const action of ['shot', 'reload']) prime(path + s.id + '-' + action + '.ogg');
-  void loading.then(() => {
+  void ready.then(() => {
     for (const ev of ['shot','reload','inspect','equip','light','heavy']) {
       for(const cue of library?.bySkin[s.id]?.[ev]??[])if(localFiles?.has(cue[1]))prime(url(cue[1]));
     }
@@ -111,6 +124,8 @@ function prime(src) {
 }
 export function stopAnimationAudio() {
   audioEpoch++;
+  for(const voice of animatedFoley)voice.stop();
+  animatedFoley.clear();
   if (reloadSource) {
     try {
       reloadSource.stop();
@@ -118,13 +133,13 @@ export function stopAnimationAudio() {
     reloadSource = null;
   }
   for (const voice of voices)
-    if (voice.action !== 'shot' && voice.action !== 'kill') {
+    if (voice.local && voice.action !== 'shot' && voice.action !== 'kill') {
       clearTimeout(voice.timer);
       voice.a.pause();
       voices.delete(voice);
     }
 }
-export function playSkinEvent(s, action, duration, volume, context, gun, balance=0, maxWait=.24) {
+export function playSkinEvent(s, action, duration, volume, context, gun, balance=0, maxWait=.24, local=true, checked=false, elapsed=0) {
   if (!s) return false;
   if (action === 'shot' && s.soundOn === false) return false;
   const references = referenceCues(s,action);
@@ -132,7 +147,7 @@ export function playSkinEvent(s, action, duration, volume, context, gun, balance
   // An isolated event sequence retains its original layers and does not include
   // nearby shots or an ADS sound from an automatically segmented showcase.
   const isolated=library?.bySkin[s.id]?.[action]?.length;
-  const captured=!references.length && !film && (!isolated || checkedHandling.has(s.id)) && motionAction(s,action);
+  const captured=!references.length && !film && (!isolated || checkedHandling.has(s.id)) && motionAudio(s,action) && motionAction(s,action);
   if (
     !film &&
     (s.soundOn === false ||
@@ -145,6 +160,19 @@ export function playSkinEvent(s, action, duration, volume, context, gun, balance
   const sequence = recordings?.length
     ? [[0, recordings[Math.floor(Math.random() * recordings.length)]]]
     : (library?.bySkin[s.id]?.[action] ?? []);
+  if(!library && !checked && !references.length && !film && !recorded && action!=='kill' && context?.state==='running'){
+    const epoch=audioEpoch,start=performance.now();
+    void eventLibrary().then(()=>{
+      const lag=(performance.now()-start)/1000;
+      if(lag>maxWait || local && action!=='shot' && epoch!==audioEpoch)return;
+      if(!playSkinEvent(s,action,duration,volume,context,gun,balance,maxWait-lag,local,true,lag)){
+        if(action==='inspect'||action==='equip')playHandling(context,action,volume);
+        else if(action==='heavy'||action==='light')recordedEffect('knife-'+action,volume);
+        else playBase(context,gun,action,volume,balance);
+      }
+    });
+    return true;
+  }
   const rogueDraw=action==='equip' && s.banner==='rogue' && s.soundOn;
   if (!film && !rogueDraw && s.motionOn === false && ['inspect', 'equip', 'reload', 'light', 'heavy'].includes(action))
     return false;
@@ -161,7 +189,21 @@ export function playSkinEvent(s, action, duration, volume, context, gun, balance
             const at=timings?.find?.(cue=>cue[2]===id)?.[0];
             return [at===undefined?pct:100*at,url(id)];
           });
-  if (!events.length) return false;
+  if (!events.length) {
+    const plan=skinSoundPlan(s,gun,action);
+    if(!plan || context?.state!=='running')return false;
+    const epoch=audioEpoch,start=performance.now();
+    void decodeCue(context,plan.url).then(buffer=>{
+      const delay=(performance.now()-start)/1000;
+      if(!buffer || delay>maxWait || local && action!=='shot' && epoch!==audioEpoch)return;
+      const offset=action==='shot'||action==='heavy'||action==='light'?0:elapsed+delay;
+      const voice=playFoley(context,buffer,plan,action,duration,volume,balance,offset);
+      if(voice && local && (action==='inspect'||action==='equip'||action==='reload')){
+        animatedFoley.add(voice);voice.onended=()=>animatedFoley.delete(voice);
+      }
+    });
+    return true;
+  }
   if(action==='shot' && context?.state==='running'){
     const then=context.currentTime;
     void decodeCue(context,events[0][1]).then(buffer=>{
@@ -178,11 +220,11 @@ export function playSkinEvent(s, action, duration, volume, context, gun, balance
       a.playbackRate = (film || captured).seconds / duration;
     if(references.length && action==='reload' && duration>0) a.playbackRate=2.48/duration;
     a.volume = Math.max(0, Math.min(1, volume * 0.78));
-    const voice = { a, action };
+    const voice = { a, action, local };
     voices.add(voice);
     const done = () => voices.delete(voice);
     a.onended = a.onerror = done;
-    const startAt=performance.now()+pct*.01*duration*1000;
+    const startAt=performance.now()+(pct*.01*duration-elapsed)*1000;
     const start = () => {
       if (!voices.has(voice)) return;
       if ((references.length || film || captured) && (action==='reload' || action==='inspect')) {
@@ -193,7 +235,7 @@ export function playSkinEvent(s, action, duration, volume, context, gun, balance
       }
       void a.play().catch(done);
     };
-    if (pct > 0) voice.timer = setTimeout(start, pct * 0.01 * duration * 1000);
+    if (pct > 0) voice.timer = setTimeout(start, Math.max(0,(pct * 0.01 * duration-elapsed)*1000));
     else start();
   }
   return true;

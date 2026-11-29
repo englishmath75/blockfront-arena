@@ -1,6 +1,7 @@
 import { triangleTerrain } from './triangle-terrain.js';
 import { terrainFeedback } from './terrain-feedback.js';
 import {domeBoundary} from './deployed-fields.js';
+import {skinTracers} from './skin-strike.js';
 import { visionDistance } from './field-effects.js';
 import { drawScenery } from './scenery.js';
 import {playerVisibility} from './player-visibility.js';
@@ -309,7 +310,9 @@ export function createWorld(canvas, data) {
   const tracerMaterial = new T.LineBasicMaterial({ color: '#ffd996', transparent: true, opacity: 0.75 });
   const effects = new Set();
   const tracerColors = new Map();
-  function trace(from, to, now, color, life = 0.065) {
+  const coloredTracers=skinTracers(scene);
+  function trace(from, to, now, color, life = 0.065, style) {
+    if(style){coloredTracers.add(from,to,now,style);return;}
     if (color && !tracerColors.has(color))
       tracerColors.set(color, new T.LineBasicMaterial({ color, transparent: true, opacity: 0.92 }));
     const line = new T.Line(
@@ -349,6 +352,7 @@ export function createWorld(canvas, data) {
     });
   }
   function clearEffects(now) {
+    coloredTracers.update(now);
     for (const fx of effects) {
       if (now < fx.end) {
         if (fx.from)
@@ -463,6 +467,7 @@ export function createWorld(canvas, data) {
     if(frameFence)gl.deleteSync(frameFence);
     cachedView?.dispose();resolution.dispose();
     for(const material of fieldMaterials)material.dispose();
+    coloredTracers.dispose();
     first.dispose();
     window.removeEventListener('resize', resize);
     const materials = new Set(),

@@ -1,8 +1,10 @@
 import * as T from 'three';
+import {skinDesign,fingerContact} from './skin-design.js';
 import { handlingTracks, sampleHandling } from './handling-motion.js';
 import { reachArm } from './sova-bow.js';
 import wrists from './support-wrists.json' with { type:'json' };
-import { motionAction } from './weapon-motion.js';
+import premiumWrists from './premium-wrists.json' with {type:'json'};
+import { motionAction,premiumMotion } from './weapon-motion.js';
 import { recordedAction } from './recorded-weapon.js';
 import handlingCues from './handling-cues.json' with {type:'json'};
 import knifeFamilies from './melee-families.json' with {type:'json'};
@@ -27,9 +29,11 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
     const clip=actions[name],base=baseline[name];
     if(clip?.arms && (clip.arms!==base?.arms || clip.armFile!==base?.armFile))tracks[name]=undefined;
   }
-  for(const name of ['inspect','reload']){
-    if(usesStandardAction(gun,skin,name))tracks[name]=undefined;
-  }
+  const design=skinDesign(skin);
+  const digits=new Float32Array(5);
+  const stock={inspect:usesStandardAction(gun,skin,'inspect'),reload:usesStandardAction(gun,skin,'reload')};
+  if(skin.motionOn===false)for(const name of Object.keys(actions))tracks[name]=undefined;
+  if(skin.inspectOn===false)tracks.inspect=undefined;
   const hand=rig.getObjectByName('R_Hand');
   const plateOffset=skin.visualOn ? plateTravel[skin.banner]??0 : 0;
   if(!hand || (!Object.values(tracks).some(Array.isArray) && !plateOffset && !tracks.guard))return;
@@ -51,7 +55,8 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
   const angles=new T.Euler(), sample=new Float32Array(4);
   const all=[...assembly,...joints];
   const wristFrames=wrists[skin.id],support=rig.getObjectByName('L_Hand'),eye=rig.getObjectByName('Camera');
-  const reach=wristFrames && reachArm(rig,'L',true);
+  const reviewedWrists=premiumWrists[skin.id];
+  const reach=(wristFrames || reviewedWrists) && reachArm(rig,'L',true);
   const target=new T.Vector3(), delta=new T.Vector3(), camera=new T.Vector3(), orientation=new T.Quaternion();
   if(reach){bind('L_Shoulder',all);bind('L_Elbow',all)}
   const family=gun==='melee' && knifeFamilies[skin.id];
@@ -67,6 +72,7 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
       modified=false;
     },
     update(tag,t,age) {
+      t=Number.isFinite(t)?T.MathUtils.clamp(t,0,1):0;
       const keys=tracks[tag];
       let spread=0;
       const moving=Array.isArray(keys) && t>0 && t<1;
@@ -77,6 +83,9 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
         sample[0]+=tracks.guard??0;
         let [roll,lift,wrist,grip]=sample;
         const actionName=tag==='alt attack'?'heavy':tag.startsWith('attack ')?'light':tag;
+        const contactScale=stock[tag] ? .55 : 1;
+        if(stock[tag]){roll*=.42;lift*=.48;wrist*=.64;grip*=.72;}
+        fingerContact(design,moving?actionName:'',t,digits);
         const sounds=skin.motionOn && handlingCues[skin.id]?.[actionName];
         if(moving && sounds)for(const [time,phase] of sounds){
           const proximity=1-Math.min(1,Math.abs(t-time)/.07);
@@ -117,7 +126,9 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
           const pressure=grip*(left?1:.18);
           const trace=left && digit===1 && tracks.point && inspecting;
           const bend=trace ? -Math.abs(wrist)*.82 : pressure*(digit===0?.38:.53+digit*.10);
-          bone.rotateX(bend*(segment===2?.76:.94));
+          const contact=digits[digit]*contactScale*(left?.29:gun==='melee'?.20:.045);
+          bone.rotateX((bend+contact)*(segment===2?.76:.94));
+          if(segment===1 && digit<2)bone.rotateZ(contact*(digit===0?-.51:.27));
           if(left && gun==='vandal' && skin.banner==='rogue' && tag==='equip'){
             const release=Math.exp(-Math.pow((t-.42)/.13,2)),pinch=Math.exp(-Math.pow((t-.66)/.15,2));
             bone.rotateX(release*[-.15,-.44,-.49,-.46,-.39][digit]+pinch*[.26,-.49,.23,.38,.45][digit]);
@@ -135,8 +146,8 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
           weapon.position.sub(pinWorld).applyQuaternion(localTurn).add(pinWorld);
           weapon.quaternion.premultiply(localTurn);
         }
-        const frames=wristFrames?.[tag];
-        if(frames && eye && support && (motionAction(skin,tag) || recordedAction(skin,tag) || (skin.banner==='rogue' && tag==='equip'))){
+        const frames=wristFrames?.[tag] ?? (premiumMotion(skin,tag) && reviewedWrists?.[tag]);
+        if(frames && reach && eye && support && (motionAction(skin,tag) || recordedAction(skin,tag) || (skin.banner==='rogue' && tag==='equip'))){
           const time=t*(frames.length-1),i=Math.floor(time),a=frames[i],b=frames[Math.min(i+1,frames.length-1)];
           if(a || b){
             const l=a??b,r=b??a,mix=time-i;

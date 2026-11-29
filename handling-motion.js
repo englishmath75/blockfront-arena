@@ -1,6 +1,7 @@
+import {skinDesign} from './skin-design.js';
 import { meleeTracks } from './melee-motion.js';
 import shapes from './grip-shapes.json' with { type: 'json' };
-import { motionAction } from './weapon-motion.js';
+import { motionAction,premiumMotion } from './weapon-motion.js';
 import filmedPaths from './rig-paths.json' with { type:'json' };
 import { recordedAction } from './recorded-weapon.js';
 
@@ -51,20 +52,27 @@ export function handlingTracks(gun, skin) {
   if (!shape) return;
   const [balance, grip, detailX, detailY, depth, chroma] = shape.map(v=>v/1000);
   const theme = skin.motionOn ? skin.banner ?? '' : '';
-  const custom=gun==='vandal' ? performances[theme] : undefined;
+  const design=skinDesign(skin);
+  const unlocked=skin.motionOn!==false;
+  const custom=gun==='vandal' || (gun!=='melee' && !shellGuns.has(gun) && !pistols.has(gun)) ? performances[theme] : undefined;
   const heavy = gun==='ares' || gun==='odin';
   const display = arcane.test(theme) ? 'float' : kinetic.test(theme) ? 'flick' :
     detail.test(theme) ? 'trace' : heavy ? 'brace' : gun==='melee' ?
       (grip>.19 ? 'turn' : 'flick') : chroma>.15 || detailY>.44 ? 'trace' : 'turn';
   const load = heavy ? 'belt' : shellGuns.has(gun) ? 'shell' : arcane.test(theme) ? 'cell' :
     pistols.has(gun) || kinetic.test(theme) ? 'palm' : 'magazine';
+  function reloadBeat(t){
+    if(t<=.26)return t*design.release/.26;
+    if(t<=.69)return design.release+(t-.26)*(design.seat-design.release)/.43;
+    return design.seat+(t-.69)*(1-design.seat)/.31;
+  }
   function fit(keys, action) {
     const source = motionAction(skin,action)?.path;
     return keys.map(([t,roll,rise,turn,close])=>{
       const sample=source?.[Math.round(t*(source.length-1))];
       const envelope=4*t*(1-t);
       return [
-        t + (detailX-.53)*.22*envelope,
+        action==='reload' && design && !custom?.reload && !source && unlocked ? reloadBeat(t) : t + (detailX-.53)*.22*envelope,
         roll*(.18+.49*depth+.11*chroma) + (sample?.[2]??0)*.18*envelope,
         rise*(.032+.083*balance+.045*grip) - (sample?.[1]??0)*.065*envelope,
         turn*(.18+.66*grip+.28*detailY),
@@ -73,10 +81,10 @@ export function handlingTracks(gun, skin) {
     });
   }
   const blade=gun==='melee'?meleeTracks(skin,balance,depth):undefined;
-  return { ...(custom?.equip?{equip:fit(custom.equip,'equip')}:{}), ...blade,
-    inspect:fit(blade?.inspect??custom?.inspect??inspect[display],'inspect'),
+  return { equip:unlocked && design ? fit(custom?.equip??design.equip,'equip') : undefined, ...blade,
+    inspect:fit(blade?.inspect??custom?.inspect??(unlocked && !theme.match(arcane) && !theme.match(kinetic) && design ? design.inspection : inspect[display]),'inspect'),
     reload:gun==='melee'?undefined:fit(custom?.reload??reload[load],'reload'),
-    capture:{inspect:filmedPaths[recordedAction(skin,'inspect')?.key],reload:filmedPaths[recordedAction(skin,'reload')?.key]},
+    capture:{inspect:filmedPaths[recordedAction(skin,'inspect')?.key]??premiumMotion(skin,'inspect')?.path,reload:filmedPaths[recordedAction(skin,'reload')?.key]??premiumMotion(skin,'reload')?.path},
     point:display==='trace', balance, grip };
 }
 

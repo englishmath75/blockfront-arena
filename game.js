@@ -67,6 +67,7 @@ import {
   cable,
 } from './mechanisms.js';
 import * as T from 'three';
+import {strikeProfile} from './skin-strike.js';
 import { createWorld, softwareGraphics } from './world.js';
 import {
   areas,
@@ -261,7 +262,7 @@ function cast(params = {}) {
 let queuedActions = [],
   heldRemotes = new Map(),
   roomPending = false;
-import {collectionMotion} from './collection-motion.js';
+import {collectionMotion,collectionFinisher} from './collection-motion.js';
 let closeCollectionMotion;
 import {customOptions,customControls,fly} from './custom-game.js';
 import {dimensionalEffect} from './dimensional-effects.js';
@@ -363,7 +364,7 @@ function sound(kind, at) {
         kind === 'reload' ? at.reloadDuration || weaponFor(at).reload : 0.5,
         (level * 0.82) / (1 + dist * 0.32),
         audio,heldWeapon(at).id,
-        Math.max(-1,Math.min(1,((at.x-match.player.x)*Math.cos(match.player.yaw)-(at.z-match.player.z)*Math.sin(match.player.yaw))/7)),
+        Math.max(-1,Math.min(1,((at.x-match.player.x)*Math.cos(match.player.yaw)-(at.z-match.player.z)*Math.sin(match.player.yaw))/7)), .24, false,
       )
     )
       return;
@@ -1144,7 +1145,8 @@ function presentStrike(p) {
   if (e.weapon === 'melee' || e.weapon === 'blades') {
     if (near < 28) {
       const custom =
-        e.weapon === 'melee' && playSkinEvent(currentSkin(p), e.alt ? 'heavy' : 'light', 0.5, volume);
+        e.weapon === 'melee' && playSkinEvent(currentSkin(p), e.alt ? 'heavy' : 'light', e.alt ? 1 : .5, volume, audio, 'melee',
+          p.local ? 0 : Math.max(-1,Math.min(1,((p.x-match.player.x)*Math.cos(match.player.yaw)-(p.z-match.player.z)*Math.sin(match.player.yaw))/7)), .24, p.local);
       if (!custom)
         recordedEffect(e.weapon === 'blades' ? 'blade-throw' : e.alt ? 'knife-heavy' : 'knife-light', volume);
     }
@@ -1167,7 +1169,10 @@ function presentStrike(p) {
     const end = new T.Vector3().fromArray(v);
     if(e.weapon==='overdrive'){if(p!==observer())world.trace(origin,end,now,'#3bd9ff',.09);}
     else if (e.weapon === 'blades') world.throwBlade(origin, end, now);
-    else world.trace(origin, end, now, palettes[currentSkin(p)?.family]);
+    else if(e.weapon!=='melee'){
+      const skin=currentSkin(p),style=strikeProfile(skin,e.weapon);
+      world.trace(origin,end,now,style?.tint??palettes[skin?.family],style?.tracerLife,style);
+    }
   }
 }
 function swingContact(p) {
@@ -4071,7 +4076,7 @@ function drawWorld(realTime) {
     if (world.skinId !== skin?.profileKey || world.skinAudio !== audio) {
       world.skinId = skin?.profileKey;
       world.skinAudio = audio;
-      prepareSkin(skin,audio);
+      prepareSkin(skin,audio,gun);
     }
     if (skin?.topFragOn)
       watch.championAura = watch.kills > 0 && match.players.every((o) => o.kills <= watch.kills);
@@ -4160,6 +4165,7 @@ function drawWorld(realTime) {
         o.strike,
         o.pitch,
         o.armedSlot!=null ? AGENTS[o.agent].gear[o.armedSlot] : o.agent==='네온' && o.sprinting?(o.beamUntil>now?'오버드라이브':'고속 기어'):o.lastCast?.end>now && now-o.lastCast.at<.14 ? o.lastCast.name : null,
+        heldWeapon(o)?.id,o,
       );
 
       g.scale.y = o.mode === 'crouch' ? 0.74 : 1;
@@ -4976,7 +4982,7 @@ async function load(roster) {
   show('ready');
 }
 const stateKeys =
-  'x z y vx vz yaw pitch height team hp shield mode kit selected reloading nextShot bloom shot stepCount down shots hits kills deaths credits charges ult scan fuel pilot ride travel revealTeam revealEnd volley volleyEnd suppressed blindUntil stimUntil phaseUntil nearsight sprinting slideUntil beamUntil beamAmmo dashExpires skinId skinLevel skinVariant strike roundKills lastKill inspectUntil'.split(
+  'x z y vx vz yaw pitch height team hp shield mode kit selected reloading reloadDuration drawDuration nextShot bloom shot stepCount down shots hits kills deaths credits charges ult scan fuel pilot ride travel revealTeam revealEnd volley volleyEnd suppressed blindUntil stimUntil phaseUntil nearsight sprinting slideUntil beamUntil beamAmmo dashExpires skinId skinLevel skinVariant strike roundKills lastKill inspectUntil'.split(
     ' ',
   );
 stateKeys.push(
@@ -5244,8 +5250,9 @@ menu.addEventListener('click', async (event) => {
     if(d.preview==='model'){show('collection');return}
     previewWeapon(null);
     const id=equipped[collectionGun],skin=skinProfile(skinCatalog[collectionGun]?.find(x=>x.id===id),skinOptions[id]);
-    const area=get('weapon-turntable');soundOn();prepareSkin(skin,audio);
-    closeCollectionMotion=collectionMotion(area,collectionGun,skin,agentId,d.preview,duration=>{
+    const area=get('weapon-turntable');soundOn();prepareSkin(skin,audio,collectionGun);
+    if(d.preview==='finish')closeCollectionMotion=collectionFinisher(area,skin,volumeFor('effects')*.82);
+    else closeCollectionMotion=collectionMotion(area,collectionGun,skin,agentId,d.preview,duration=>{
       if(!audio || !volumeFor('effects'))return;
       if(!playSkinEvent(skin,d.preview,duration,volumeFor('effects')*.82,audio,collectionGun,0,Infinity)){
         if(d.preview==='reload'||d.preview==='shot')playBase(audio,collectionGun,d.preview,volumeFor('effects')*.82,0);

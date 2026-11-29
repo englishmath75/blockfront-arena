@@ -45,13 +45,15 @@ export function firearmGrip(rig,weapon,gun){
       rig.attach(weapon);active=true;
       const inspect=tag==='inspect'?MathUtils.smoothstep(t,0,.16)*(1-MathUtils.smoothstep(t,.83,1)):0;
       if(skin!==lastSkin){lastSkin=skin;standardInspect=usesStandardAction(gun,skin,'inspect');}
-      const turnProfile=twoHanded && !standardInspect && !weapon.userData.chaosCore && skin?.motionOn!==false;
-      const bareInspect=turnProfile ? .66*inspect : 0;
+      const turnProfile=twoHanded && !weapon.userData.chaosCore && skin?.motionOn!==false;
+      const teamSide=gun==='classic' && skin?.banner==='vct' && skin.soundOn;
+      const bareInspect=teamSide ? .97*inspect : turnProfile ? (standardInspect ? .20 : .66)*inspect : 0;
       const release=tag==='reload'||tag==='equip'?Math.sin(Math.PI*t)**2:0;
       // Yaw the displayed side toward the viewer about the trigger wrist.
       pivot.copy(arms[1].palm);
       turn.setFromEuler(rot.set(twoHanded?-.07:0,bareInspect+(twoHanded?.07:0),-.06*inspect));
       delta.set(twoHanded?-.036:0,-.024-.025*inspect,.022+.075*inspect);
+      if(teamSide){delta.z-=.10*inspect;delta.y+=.052*inspect;}
       const keys=signatureTrack(skin,gun,tag);
       support.copy(arms[0].palm);muzzle.getWorldPosition(end);
       const open=keys?fit(keys,t,at,pivot,support,end,turn,delta):0;
