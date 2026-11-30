@@ -4,7 +4,7 @@ import sirv from 'sirv';
 import { roomMiddleware } from './room-server.js';
 
 const files=sirv(fileURLToPath(new URL('./dist/',import.meta.url)),{brotli:true,maxAge:3600,setHeaders(res,path){
-  if(path.endsWith('.html')) res.setHeader('Cache-Control','no-cache');
+  if(path==='' || path==='/' || path.endsWith('.html') || path.endsWith('.html.br')) res.setHeader('Cache-Control','no-cache');
 }});
 const rooms=roomMiddleware();
 const port=Number(process.env.PORT || 5174);

@@ -48,6 +48,7 @@ export function observerHandling(body,weapon,slot,skin,actions,clips,stats,inspe
       const sourceT=design?rigClock(design,tag,t):t;
       if(played){played.time=sourceT*played.getClip().duration*.999;mixer.update(0);}
       if(weapon.userData.spareMagazine)weapon.userData.spareMagazine.visible=tag==='reload' && sourceT>.12 && sourceT<.82;
+      weapon.userData.originOpen?.(tag,t);
       weapon.userData.collectionUpdate?.(tag??'idle',t,now,support);
       weapon.userData.foldBlade?.(tag??'idle',t);
       if(weapon.userData.chaosCore?.enabled)weapon.userData.chaosCore.update(tag??'idle',t,now);

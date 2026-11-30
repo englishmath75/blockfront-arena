@@ -1,5 +1,7 @@
 import * as T from 'three';
+import {finishSignature,curveAt} from './skin-finish.js';
 import {skinDesign} from './skin-design.js';
+import {receiverDisplay} from './signature-display.js';
 import {receiverParts} from './receiver-parts.js';
 import {installChaosCore} from './chaos-core.js';
 import {teamProjection} from './team-projection.js';
@@ -148,10 +150,11 @@ export async function fitSkinOutline(root, url, skin) {
     return found.bone;
   }
   const surface=skinDesign(skin);
+  const finish=finishSignature(skin);
   const contourWidth=surface ? .91 + .18*surface.contrast + .12*surface.grain : 1;
   const animatedPlates =
     skin?.motionOn &&
-    ['singularityep9', 'araxys', 'rogue', 'champions2023', 'reaver', 'elderflame'].includes(skin.banner);
+    ['singularityep9', 'araxys', 'rogue', 'champions2023', 'reaver', 'elderflame', 'origin'].includes(skin.banner);
   function groupFor(bone, section) {
     const key = bone.uuid + '/' + section;
     if (!groups.has(key))
@@ -194,7 +197,11 @@ export async function fitSkinOutline(root, url, skin) {
           lower = (neighbor[1] + strip[1]) * 0.5;
         const cy = (upper + lower) * 0.5,
           ry = (lower - upper) * 0.5;
-        const rz = Math.max(unit * 0.4, Math.min(size.z * 0.5, unit * ry * 0.84 * contourWidth, size.x * 0.047 * contourWidth));
+        const u=(x+edge-art.left)/(art.right-art.left);
+        // Shallow relief across receiver panels also rounds the transitions into the stock.
+        const widthProfile=finish?.[1];
+        const shoulder=widthProfile?(.90+.34*curveAt(widthProfile,u)):1;
+        const rz = shoulder*Math.max(unit * 0.4, Math.min(size.z * 0.5, unit * ry * 0.84 * contourWidth, size.x * 0.047 * contourWidth));
         for (const [vertical, lateral] of circle) {
           const py = cy - vertical * ry;
           point.set(worldX(x + edge), worldY(py), center.z + lateral * rz).applyMatrix4(group.transform);
@@ -225,6 +232,7 @@ export async function fitSkinOutline(root, url, skin) {
   const material = new T.MeshStandardMaterial({ map, roughness: surface?.roughness ?? .48, metalness: surface?.metalness ?? .17, side: T.DoubleSide });
   const invisible = new T.MeshBasicMaterial({ visible: false }),
     meshes = [];
+  const floatingPanels=[];
   const hinge=butterflyHinge(skin,art,worldX,worldY,center);
   if(hinge)root.userData.foldBlade=hinge.pose;
   const loadedMag=root.getObjectByName('Magazine_Main')??root.getObjectByName('Magazine');
@@ -246,6 +254,11 @@ export async function fitSkinOutline(root, url, skin) {
     mesh.userData.plate = g.section;
     if (g.section) {
       const toLocal = new T.Matrix3().setFromMatrix4(g.transform);
+      if(skin.banner==='origin'){
+        const n=g.section-2;
+        const delta=new T.Vector3((forward?1:-1)*n*.026,.025+.015*Math.abs(n),.008*n).multiplyScalar(size.x).applyMatrix3(toLocal);
+        floatingPanels.push({mesh,delta});
+      }
       mesh.userData.recoilAxis = new T.Vector3((forward ? 1 : -1) * (g.section - 2.3), 1.3, 0).applyMatrix3(
         toLocal,
       );
@@ -260,17 +273,22 @@ export async function fitSkinOutline(root, url, skin) {
       }
     }
   }
+  if(floatingPanels.length)root.userData.originOpen=(tag,t)=>{
+    const lift=tag==='inspect'?T.MathUtils.smoothstep(t,.10,.29)*(1-T.MathUtils.smoothstep(t,.75,.95)):0;
+    for(const {mesh,delta} of floatingPanels)mesh.position.copy(delta).multiplyScalar(lift);
+  };
   if(spare.children.length){reserveSocket.add(spare);root.userData.spareMagazine=spare;}
   const mount = attachment(art.left + (art.right - art.left) * 0.52, art.top + (art.bottom - art.top) * 0.15);
   const aspect=(art.bottom-art.top)/(art.right-art.left);
   const releaseCore=skin?.banner==='preludetochaos' && skin.motionOn && !knifeShapes.has(skin.id) ? installChaosCore(root,mount,skin,bounds,muzzleLeft,aspect) : null;
   const releaseParts=skin?.banner==='vct' ? teamProjection(root,mount,skin,bounds,muzzleLeft,art.pixels) :
-    collectionParts(root,mount,skin,bounds,muzzleLeft,aspect) ?? (!knifeShapes.has(skin?.id) && receiverParts(root,mount,skin,bounds,muzzleLeft,aspect));
+    collectionParts(root,mount,skin,bounds,muzzleLeft,aspect) ?? (!knifeShapes.has(skin?.id) && (receiverDisplay(root,mount,skin,bounds,muzzleLeft,aspect) ?? receiverParts(root,mount,skin,bounds,muzzleLeft,aspect)));
   const releaseTrim =
     skin &&
     buildVandalTrim(root, mount, skin, bounds, muzzleLeft, (art.bottom - art.top) / (art.right - art.left));
   return () => {
     delete root.userData.foldBlade;
+    delete root.userData.originOpen;
     spare.removeFromParent();
     releaseTrim?.();if(releaseParts)releaseParts();releaseCore?.();
     for (const mesh of meshes) {

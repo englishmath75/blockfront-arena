@@ -1,3 +1,4 @@
+import {finishSignature} from './skin-finish.js';
 import {skinDesign} from './skin-design.js';
 import blades from './melee-families.json' with {type:'json'};
 
@@ -44,8 +45,9 @@ export function skinSoundPlan(skin,gun,action){
     default:return;
   }
   const mass=blade?(bladeMass[blades[skin.id]]??1):1;
+  const bands=finishSignature(skin)?.[1],contactTone=bands?(bands[3]-bands[1])/255:0;
   const plan={url,gain,contacts,filter:contactFilters[d.material],grain:d.grain,
-    hz:d.hz*(.72+d.x*.32+d.contrast*.46+d.warmth*.18)/mass,
+    hz:d.hz*(.72+d.x*.32+d.contrast*.46+d.warmth*.18+contactTone*.12)/mass,
     decay:d.decay*(.72+d.light*.42+d.grain*.58)*Math.sqrt(mass),
     resonance:.74+1.70*d.gloss+.56*d.contrast,
     bodyDb:(d.warmth-.46)*3.8+(d.grain-.23)*2.4};

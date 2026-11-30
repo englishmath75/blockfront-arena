@@ -1195,7 +1195,7 @@ function presentStrike(p) {
   )
     return;
   const origin = new T.Vector3().fromArray(e.origin);
-  for (const v of e.ends.slice(0, 24)) {
+  for (const [i,v] of e.ends.slice(0,24).entries()) {
     if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) continue;
     const end = new T.Vector3().fromArray(v);
     if(e.weapon==='overdrive'){if(p!==observer())world.trace(origin,end,now,'#3bd9ff',.09);}
@@ -1203,6 +1203,8 @@ function presentStrike(p) {
     else if(e.weapon!=='melee'){
       const skin=currentSkin(p),style=strikeProfile(skin,e.weapon);
       world.trace(origin,end,now,style?.tint??palettes[skin?.family],style?.tracerLife,style);
+      const n=e.normals?.[i];
+      if(Array.isArray(n)&&n.length===3&&n.every(Number.isFinite))world.contacts.add(end,new T.Vector3(...n),now,style);
     }
   }
 }
@@ -1240,6 +1242,9 @@ function swingContact(p) {
       sound('hit');
     }
   } else if (distance < len) {
+    const at=reach.at(distance,new T.Vector3()),normal=obstacle.normal?new T.Vector3(...obstacle.normal):forward.clone().negate();
+    e.contact={at:now,point:at.toArray(),normal:normal.toArray()};
+    world.contacts.add(at,normal,now,strikeProfile(currentSkin(p),'melee'));
     if (obstacle.mechanism) damageMechanism(obstacle.mechanism, e.alt ? 75 : 50);
     if (obstacle.device?.hp) {
       obstacle.device.hp -= e.alt ? 75 : 50;
@@ -1430,7 +1435,12 @@ function shoot(p, alt = false, follow = false) {
         } else d.end = now;
       }
     }
-    if (!pellet || alt || blade) attack.ends.push(line.at(nearest, vec(0, 0, 0)).toArray());
+    if(!pellet || alt || blade){
+      if(!hit && !drone && nearest<stats.range){
+        attack.normals??=[];attack.normals[attack.ends.length]=impact.normal??line.direction.clone().negate().toArray();
+      }
+      attack.ends.push(line.at(nearest,vec(0,0,0)).toArray());
+    }
     if (hit && hostile(p, hit)) {
       const band =
         stats.damageRanges.find((r) => nearest + burstDist < r.rangeEndMeters) ?? stats.damageRanges.at(-1);
@@ -5203,6 +5213,12 @@ function receiveState(s) {
     if (entry.shot > 0 && entry.shot !== shot) {
       if (p.strike?.at === entry.shot) presentStrike(p);
       else if (p.beamUntil > now && p.local) match.flash = 0;
+    }
+    const contact=p.strike?.weapon==='melee' && p.strike.contact;
+    if(contact && contact.at!==p.lastContactAt && Number.isFinite(contact.at) && Math.abs(now-contact.at)<.35 &&
+      [contact.point,contact.normal].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))){
+      p.lastContactAt=contact.at;
+      world.contacts.add(new T.Vector3(...contact.point),new T.Vector3(...contact.normal),now,strikeProfile(currentSkin(p),'melee'));
     }
     if (p.lastCast && p.lastCast.at !== p.heardCast && now - p.lastCast.at < 0.55) {
       p.heardCast = p.lastCast.at;

@@ -1,3 +1,5 @@
+import {inspectTake,suspendedGrip} from './signature-display.js';
+import {finishMaterials} from './skin-finish.js';
 import { fitSkinOutline, muzzleAtMinX, muzzleSocket } from './skin-outline.js';
 import { recordedAction } from './recorded-weapon.js';
 import {observerHandling} from './observer-handling.js';
@@ -298,11 +300,16 @@ export function character(parent,name,spectral=null) {
 const abilityWeapons = { blades: 'blade-storm', headhunter: 'headhunter', tour: 'tour-de-force' };
 export const modelKey = (gun, skin) => library.skins[skin?.id] ?? abilityWeapons[gun] ?? gun;
 export const inspectLength = (gun, skin) =>
-  recordedAction(skin, 'inspect')?.seconds ??
+  inspectTake(skin)?.[2] ?? recordedAction(skin, 'inspect')?.seconds ??
   motionAction(skin, 'inspect')?.seconds ??
   library.models[skin?.motionOn === false ? gun : modelKey(gun, skin)]?.actions?.inspect?.seconds ??
   2.6;
-async function applyAppearance(root, skin) {
+async function applyAppearance(root,skin){
+  const base=await buildAppearance(root,skin);
+  const finish=finishMaterials(root,skin);
+  return ()=>{finish?.();base?.();};
+}
+async function buildAppearance(root, skin) {
   if (!library.skins[skin.id]) {
     try {return await fitSkinOutline(root,skin.image,skin);}
     catch (e) {console.warn('스킨 외형',skin.name,e.message);return;}
@@ -617,6 +624,7 @@ export function firstPerson({collection=false}={}) {
       design:!skill && skin?.motionOn ? skinDesign(skin) : undefined,
       sharedClips:new Set(['inspect','equip','reload'].filter(tag=>actions[tag]?.arms===fallback[tag]?.arms && actions[tag]?.armFile===fallback[tag]?.armFile)),
       strikeFx:!skill && skin ? strikeVisual(weapon,gun,skin,muzzle) : null,
+      presentation:!skill && skin ? suspendedGrip(rig,weapon,skin) : null,
       supportHand:rig.getObjectByName('L_Hand'),
       gesture:skill && !native?.idle && !usesBow(skill)?authoredHandling(rig,weapon,eye,skill)??skillHandling(rig,weapon,eye,skill):null,
       bow:usesBow(skill)?bowPresentation(rig,weapon,skill,eye):null,
@@ -705,6 +713,7 @@ export function firstPerson({collection=false}={}) {
         tag = 'equip';
         ratio = (now - state.equip) / equipSeconds;
       }
+      state.presentation?.restore();
       state.grip?.restore();
       state.core?.restore();
       state.gesture?.restore();
@@ -733,6 +742,8 @@ export function firstPerson({collection=false}={}) {
       if(!customCore)state.grip?.update(tag,ratio,skin,p.ads);
       state.gesture?.update(tag,ratio,now);
       state.bow?.update(charge,tag,ratio);
+      state.presentation?.pose(tag,ratio,now);
+      state.weapon.userData.originOpen?.(tag,ratio);
       state.weapon.userData.collectionUpdate?.(tag,ratio,now,state.supportHand);
       if(state.weapon.userData.spareMagazine)state.weapon.userData.spareMagazine.visible=!customCore && !floatingLoad && tag==='reload' && sourceRatio>.12 && sourceRatio<.82;
       if (state.knives) {

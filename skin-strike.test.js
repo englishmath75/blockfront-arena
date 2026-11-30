@@ -10,7 +10,11 @@ import {skinDesign,rigClock} from './skin-design.js';
 import {strikeProfile,strikeVisual,skinTracers} from './skin-strike.js';
 import {receiverParts} from './receiver-parts.js';
 import {skinArticulation} from './skin-articulation.js';
-import {finisher} from './skin-performance.js';
+import {finisher,referenceCues} from './skin-performance.js';
+import {skinImpacts} from './skin-impacts.js';
+import {bladeEdge} from './blade-edge.js';
+import {finishSignature,muzzleSignature,curveAt} from './skin-finish.js';
+import {inspectTake,suspendedGrip,receiverDisplay} from './signature-display.js';
 import {collection} from './interface.js';
 
 import {collectionCamera} from './collection-camera.js';
@@ -163,6 +167,61 @@ test('3D muzzle bursts attach to the muzzle, shared tracer slots expire, melee s
   sweep.update(.11,6,false);blade.rotation.y=.45;sweep.update(.16,6,false);const geo=holder.children[0].geometry;
   assert(geo.drawRange.count>=6);assert(geo.attributes.position.array.every(Number.isFinite));
   sweep.update(2,6,false);assert(!holder.visible);sweep.update(.11,7,true);assert.equal(geo.drawRange.count,0);sweep.dispose();
+});
+
+test('every equipped finish has its own surface response and measured pulses stay within the simulation window',()=>{
+  const seen=new Set();let captured=0;
+  for(const [gun,items] of Object.entries(catalogue))for(const raw of items){
+    for(const variant of [undefined,...(raw.variants??[]).map(v=>v.id)]){
+      const skin=skinProfile(raw,{variant}),signature=finishSignature(skin),pulse=muzzleSignature(skin);
+      assert.equal(signature[0].length,12,skin.name);assert.equal(signature[1].length,6);
+      const key=signature.flat().join(',');
+      assert(!seen.has(key),skin.name);seen.add(key);
+      if(!variant && pulse.measured)captured++;
+      assert(pulse.rays.length===12 && pulse.pulse.length===7);
+      for(const t of [0,.25,.5,.75,1])assert(curveAt(pulse.pulse,t)>=0 && curveAt(pulse.pulse,t)<=1);
+      assert(Number.isFinite(strikeProfile(skin,gun).reach),skin.name);
+    }
+  }
+  assert.equal(seen.size,2935);assert.equal(captured,245);
+});
+
+test('contact particles align with the surface, have a hard capacity and expire',()=>{
+  const scene=new T.Scene(),fx=skinImpacts(scene),style=strikeProfile(skinProfile(catalogue.vandal.find(s=>s.banner==='origin')),'vandal');
+  const point=new T.Vector3(3,2,-4),normal=new T.Vector3(1,0,0);
+  for(let i=0;i<120;i++)fx.add(point,normal,8,style);
+  fx.update(8.01);const [sparks,rings]=scene.children;
+  assert(sparks.count>0 && sparks.count<=288);assert.equal(rings.count,36);
+  const matrix=new T.Matrix4();rings.getMatrixAt(0,matrix);
+  assert(new T.Vector3(0,0,1).transformDirection(matrix).dot(normal)>.999);
+  fx.update(10);assert.equal(sparks.count+rings.count,0);fx.dispose();assert.equal(scene.children.length,0);
+});
+
+test('the edge sweep uses the moving blade and the inspect returns the weapon to its grip',()=>{
+  const rig=new T.Group(),weapon=new T.Group(),hinge=new T.Group(),finger=new T.Bone();
+  finger.name='L_Index1';rig.add(weapon,finger);weapon.add(hinge);
+  const blade=new T.Mesh(new T.BoxGeometry(.58,.03,.016));blade.position.x=.31;hinge.add(blade);
+  const read=bladeEdge(weapon,'butterfly'),end=new T.Vector3(),heel=new T.Vector3();
+  read(end,heel);const rest=end.clone();hinge.rotation.z=Math.PI/2;read(end,heel);
+  assert(end.distanceTo(rest)>.5);assert(end.y>heel.y);
+  const skin=skinProfile(catalogue.vandal.find(s=>s.banner==='origin')),pose=suspendedGrip(rig,weapon,skin);
+  finger.rotation.x=.6;pose.pose('inspect',.5,2);
+  assert(weapon.position.y>.07 && finger.rotation.x<.2);pose.restore();
+  assert(weapon.position.length()<1e-9 && Math.abs(finger.rotation.x-.6)<1e-8);
+});
+
+test('recorded inspections respect the selected upgrade and displays animate and detach cleanly',()=>{
+  for(const [gun,banner] of [['vandal','origin'],['phantom','spectrum'],['phantom','oni'],['phantom','res-knockout']]){
+    const raw=catalogue[gun].find(s=>s.banner===banner),skin=skinProfile(raw),take=inspectTake(skin);
+    assert(take && take[2]>3,raw.name);assert.equal(inspectTake(skinProfile(raw,{level:1})),undefined);
+    const [sound]=referenceCues(skin,'inspect');
+    assert.equal(fs.readFileSync(new URL('./public'+sound,import.meta.url)).toString('ascii',0,4),'OggS',raw.name);
+    if(banner==='origin')continue;
+    const root=new T.Group(),mount=new T.Group();root.add(mount);
+    const dispose=receiverDisplay(root,mount,skin,new T.Box3(new T.Vector3(-.4,-.1,-.04),new T.Vector3(.4,.1,.04)),true,.3);
+    for(const t of [-.01,.25,.62,1.01]){root.userData.collectionUpdate('inspect',t,9+t);root.updateMatrixWorld(true);root.traverse(m=>assert(m.matrixWorld.elements.every(Number.isFinite)));}
+    dispose();assert.equal(mount.children.length,0);
+  }
 });
 
 test('the custom cell follows the support hand and disappears on interruption',()=>{

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {finishSignature} from './skin-finish.js';
 import {skinDesign,fingerContact} from './skin-design.js';
 import { handlingTracks, sampleHandling } from './handling-motion.js';
 import { reachArm } from './sova-bow.js';
@@ -30,6 +31,7 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
     if(clip?.arms && (clip.arms!==base?.arms || clip.armFile!==base?.armFile))tracks[name]=undefined;
   }
   const design=skinDesign(skin);
+  const profile=finishSignature(skin)?.[1];
   const digits=new Float32Array(5);
   const stock={inspect:usesStandardAction(gun,skin,'inspect'),reload:usesStandardAction(gun,skin,'reload')};
   if(skin.motionOn===false)for(const name of Object.keys(actions))tracks[name]=undefined;
@@ -85,6 +87,11 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
         const actionName=tag==='alt attack'?'heavy':tag.startsWith('attack ')?'light':tag;
         const contactScale=stock[tag] ? .55 : 1;
         if(stock[tag]){roll*=.42;lift*=.48;wrist*=.64;grip*=.72;}
+        if(moving && stock[tag] && profile){
+          const contact=Math.sin(Math.PI*t)**2,front=(profile[1]-profile[3])/255,rear=(profile[4]-profile[2])/255;
+          wrist+=contact*(tag==='inspect'?front:rear)*.10;
+          grip+=contact*(tag==='inspect'?rear:front)*.075;
+        }
         fingerContact(design,moving?actionName:'',t,digits);
         const sounds=skin.motionOn && handlingCues[skin.id]?.[actionName];
         if(moving && sounds)for(const [time,phase] of sounds){

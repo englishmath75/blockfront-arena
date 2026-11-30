@@ -1,3 +1,4 @@
+import {inspectTake} from './signature-display.js';
 import {skinSoundPlan,playFoley} from './skin-foley.js';
 import {sculptedFinisher,prepareVolumes} from './sculpted-finisher.js';
 import { recordedAction } from './recorded-weapon.js';
@@ -43,6 +44,10 @@ function motionAudio(skin,action){
   return '/motion/'+skin.id+prefix+action+'.ogg'+(checkedHandling.has(skin.id)?'?v=18':'');
 }
 export function referenceCues(s, action) {
+  if(action==='inspect' && s.soundOn && s.inspectOn){
+    const take=inspectTake(s);
+    if(take)return ['/motion/'+take[0]+'-inspect-take.ogg'];
+  }
   if (action === 'shot' && s.soundOn) {
     if (s.level>=2 && showcaseShots.has(s.id)) return showcaseShots.get(s.id);
     const sample = discharge(s);
@@ -82,7 +87,7 @@ export function prepareSkin(s,context,gun) {
   if(s.banner==='rogue' && s.soundOn)prime(path+'rogue-draw.ogg');
   const references=referenceCues(s,'shot');
   for(const src of references)if(context)void decodeCue(context,src);else prime(src);
-  for(const src of referenceCues(s,'reload'))prime(src);
+  for(const action of ['reload','inspect'])for(const src of referenceCues(s,action))prime(src);
   const ready=eventLibrary();
   if(gun && context){
     for(const action of gun==='melee'?['light','heavy','equip','inspect']:['shot','reload','equip','inspect']){

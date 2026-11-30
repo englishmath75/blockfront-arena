@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {bladeEdge} from './blade-edge.js';
+import {muzzleSignature,curveAt} from './skin-finish.js';
 import {skinDesign} from './skin-design.js';
 import colors from './skin-colors.json' with {type:'json'};
 import flashes from './flash-samples.json' with {type:'json'};
@@ -35,6 +37,8 @@ export function strikeProfile(skin,gun){
     edge:.017+design.grain*.022,trailLife:(style==='heavy'||style==='sword'?.18:.115)+.045*design.grain,
     tracerRadius:(subdued?.0017:.0025)*(.78+design.grain+.22*design.contrast),
     tracerLife:.040+.025*design.grain+.016*design.gloss};
+  value.flash=muzzleSignature(skin);
+  if(value.flash?.measured)value.life=value.flash.duration;
   profiles.set(skin,value);return value;
 }
 const shapes={
@@ -94,11 +98,15 @@ function edgeTrail(weapon,holder,bounds,p){
   const axis=span.y>span.x && span.y>span.z?'y':span.z>span.x?'z':'x';
   tip[axis]=Math.abs(bounds.max[axis])>Math.abs(bounds.min[axis])?bounds.max[axis]:bounds.min[axis];
   base[axis]=tip[axis]+(base[axis]-tip[axis])*.89;
+  const follow=bladeEdge(weapon,p.style);
   const positions=new Float32Array(9*6),geometry=new T.BufferGeometry(),attr=new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage);
   geometry.setAttribute('position',attr);
   const indices=[];for(let i=0;i<8;i++){const k=i*2;indices.push(k,k+1,k+2,k+1,k+3,k+2);}
+  const vertexColor=new Float32Array(18*3),tint=new T.Color(p.tint),shine=new T.Color(p.secondary);
+  for(let i=0;i<9;i++){tint.toArray(vertexColor,i*6);shine.toArray(vertexColor,i*6+3);}
+  geometry.setAttribute('color',new T.BufferAttribute(vertexColor,3));
   geometry.setIndex(indices);geometry.setDrawRange(0,0);
-  const mat=emissive(p.tint,.42),trail=new T.Mesh(geometry,mat);trail.frustumCulled=false;holder.add(trail);
+  const mat=emissive(0xffffff,.42);mat.vertexColors=true;const trail=new T.Mesh(geometry,mat);trail.frustumCulled=false;holder.add(trail);
   const glint=new T.Mesh(shapes.core,emissive(p.secondary));holder.add(glint);
   glint.position.copy(tip);const radius=Math.max(.006,span[axis]*p.edge);glint.scale.setScalar(radius);
   const samples=Array.from({length:9},()=>({t:0,a:new T.Vector3(),b:new T.Vector3()}));
@@ -112,7 +120,9 @@ function edgeTrail(weapon,holder,bounds,p){
       weapon.updateWorldMatrix(true,false);inv.copy(weapon.matrixWorld).invert();
       if(!count || age-lastAge>.003){
         const row=samples[head];row.t=age;
-        row.a.copy(tip).applyMatrix4(weapon.matrixWorld);row.b.copy(base).applyMatrix4(weapon.matrixWorld);
+        if(follow)follow(row.a,row.b);
+        else{row.a.copy(tip).applyMatrix4(weapon.matrixWorld);row.b.copy(base).applyMatrix4(weapon.matrixWorld);}
+        glint.position.copy(row.a).applyMatrix4(inv);
         head=(head+1)%9;count=Math.min(9,count+1);
       }
       lastStrike=stamp;lastAge=age;let drawn=0;
@@ -157,15 +167,17 @@ export function strikeVisual(weapon,gun,skin,muzzle){
       const t=Math.max(0,age/p.life),fade=1-t,span=p.reach,spin=(Math.floor(stamp*997)%31)*.203;
       const thick=span*(p.form==='water'?.19:.14);
       inner.position.y=span*.33;inner.scale.set(thick*(1.1-.46*t),span*(.54+.32*t),thick*(1.1-.46*t));
-      bright.opacity=Math.min(1,fade*1.7);main.opacity=Math.min(.92,fade*1.45);
+      const energy=curveAt(p.flash.pulse,Math.min(1,t+.045));
+      bright.opacity=Math.min(1,energy*1.46);main.opacity=Math.min(.94,energy*1.28);
       if(ring){const r=thick*(.56+2.7*t);ring.position.y=span*(.20+.83*t);ring.scale.set(r,r,r);ring.rotation.z=spin+t*p.twist;}
       for(let i=0;i<p.petals;i++){
         const a=i*2*Math.PI/p.petals+spin+(p.form==='arc'?t*2.8:t*.24)*p.twist;
-        const radial=thick*(.24+t*(1.7+(i%3)*.36))*p.spread;
+        const lobe=p.flash.rays[Math.floor(i*12/p.petals)]/255;
+        const radial=thick*(.24+t*(1.7+(i%3)*.36))*p.spread*(.52+lobe);
         particle.position.set(Math.cos(a)*radial,span*(.12+.73*t+(i%3)*.10),Math.sin(a)*radial);
         vel.set(Math.cos(a)*(.38+t*.22),1,Math.sin(a)*(.38+t*.22)).normalize();particle.quaternion.setFromUnitVectors(yAxis,vel);
         const w=thick*(p.form==='water'?.33:.19)*(1-.45*t);
-        particle.scale.set(w,p.form==='water'?w*1.22:span*(.30+.13*(i%3))*fade,w);
+        particle.scale.set(w*(.68+lobe*.48),p.form==='water'?w*(1+lobe*.5):span*(.16+lobe*.37)*fade,w);
         particle.updateMatrix();particles.setMatrixAt(i,particle.matrix);
       }
       particles.instanceMatrix.needsUpdate=true;
