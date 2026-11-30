@@ -32,6 +32,49 @@ import {
   rideStep,
 } from './mechanisms.js';
 import { launch, flight } from './utility.js';
+import {course,rangeItems,advanceCourse,bell} from './range-layout.js';
+import {rangeSwitch,setRangeTargets,defaultRange} from './range-controls.js';
+import {armory} from './interface.js';
+
+test('range stairwell descends continuously to the office with a playable floor below the hall',()=>{
+  setArena('사격장');const world=buildTerrain();
+  let y=0;
+  const walk=(x,z)=>{const next=world.support(x,z,y+.32,.28);assert(Number.isFinite(next));assert(Math.abs(next-y)<=.33);assert(!world.blocked(x,z,next,.27,1.67),'blocked '+[x,next,z]);y=next;};
+  for(let z=10;z>=-5.5;z-=.12)walk(19.5,z);
+  for(let x=19.5;x>=0;x-=.14)walk(x,-5.5);
+  for(let z=-5.5;z>=-13;z-=.14)walk(0,z);
+  assert(Math.abs(y+4.62)<.001);assert.equal(world.support(0,-12,.2),0);
+  assert(world.ceiling(0,-12,y+1.67,0)<0);
+});
+test('parkour ledges have collision, reachable jumps, ordered checkpoints and a finish',()=>{
+  setArena('사격장');const w=buildTerrain();let run=advanceCourse(null,course[0],20);
+  advanceCourse(run,course.at(-1),21);assert.equal(run.index,0);
+  for(let i=1;i<course.length;i++){
+    const p=course[i],a=course[i-1],dy=p.y-a.y;
+    const flight=(5.6+Math.sqrt(5.6**2-2*18.5*dy))/18.5;
+    assert(Math.max(0,Math.hypot(p.x-a.x,p.z-a.z)-1.25)<4.25*flight);
+    assert(Math.abs(w.support(p.x,p.z,p.y+.05)-p.y)<.001);
+    assert(!w.blocked(p.x,p.z,p.y,.22,1.66),'blocked landing '+i);
+    advanceCourse(run,p,20+i);
+    assert.equal(run.index,i);assert.equal(run.save,i-i%6);
+  }
+  assert.equal(run.end,44);
+});
+test('training panels and bell require an unobstructed shot, practice count matches the selected option',()=>{
+  for(const s of [...rangeItems,{...bell,id:'bell'}]){
+    const ray=new T.Ray(new T.Vector3(s.x,s.y,s.z+2),new T.Vector3(0,0,-1));
+    assert.equal(rangeSwitch(ray,3)?.id,s.id);assert.equal(rangeSwitch(ray,.5),undefined);
+  }
+  const m={range:defaultRange(),players:Array.from({length:10},(_,i)=>({i,target:true}))};
+  for(const [option,n] of [1,5,10].entries()){m.range.bots=option;setRangeTargets(m,true);assert.equal(m.players.filter(p=>!p.down).length,n);}
+  setRangeTargets(m,false);assert(m.players.every(p=>p.down));
+});
+test('buy menu includes the balance, equipment columns, own abilities and selected weapon stats',()=>{
+  const p={agent:'제트',credits:2900,kit:{primary:{id:'vandal'}},charges:[2,1,0,0]};
+  const html=armory(p,'vandal',false);
+  for(const field of ['2,900','store-team','store-columns','data-buy="regen"','store-abilities','gun-details','피해량','160','밴달'])assert(html.includes(field),field);
+});
+
 
 test('opaque map walls cull only fully hidden regions and moving the camera restores visibility',()=>{
   const make=x=>{

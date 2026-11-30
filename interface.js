@@ -36,7 +36,7 @@ export function lobby(map, mode) {
     btn('join', '코드로 참가') +
     btn('tour', '맵 자유 연습') +
     '</div>' +
-    '<button class="range-link" data-action="range"><span>◎</span><span><strong>사격장</strong><small>무기 시험 · 고정 표적 · 자유 구매</small></span><b>↗</b></button></section>'
+    '<button class="range-link" data-action="range"><span>◎</span><span><strong>사격장</strong><small>사격 시험 · 점프 코스 · 자유 구매</small></span><b>↗</b></button></section>'
   );
 }
 export function agentCards(id) {
@@ -105,110 +105,41 @@ export function agentCards(id) {
     '</article></div>'
   );
 }
-export function gunDetail(id) {
-  const w = WEAPONS[id];
-  const stat = (tag, v) => '<div><dt>' + tag + '</dt><dd>' + v + '</dd></div>';
-  return (
-    '<aside class="weapon-detail"><small>' +
-    w.type +
-    '</small><h2>' +
-    w.name +
-    '</h2><img src="' +
-    w.icon +
-    '" alt=""><dl>' +
-    stat('탄창 / 예비탄', w.size + ' / ' + w.reserve) +
-    stat(
-      '초탄 오차 (기본 / 조준)',
-      w.accuracy + '° / ' + (w.ads ? Math.max(0, w.ads.firstBulletAccuracy) + '°' : '—'),
-    ) +
-    stat('초당 발사 수', (1 / w.interval).toFixed(2)) +
-    stat('재장전', w.reload + '초') +
-    '</dl><table><thead><tr><th>거리</th><th>머리</th><th>몸통</th><th>다리</th></tr></thead><tbody>' +
-    w.damageRanges
-      .map(
-        (r) =>
-          '<tr><td>' +
-          r.rangeStartMeters +
-          '–' +
-          r.rangeEndMeters +
-          'm</td><td>' +
-          Math.round(r.headDamage) +
-          '</td><td>' +
-          r.bodyDamage +
-          '</td><td>' +
-          Math.round(r.legDamage) +
-          '</td></tr>',
-      )
-      .join('') +
-    '</tbody></table></aside>'
-  );
+export function gunDetail(id,p){
+  const armor=ARMOR[id],slot=/^skill-([0-2])$/.exec(id);
+  if(armor||slot){
+    const i=slot?Number(slot[1]):0,agent=AGENTS[p.agent],star=slot && p.agent==='아스트라';
+    const name=armor?.name??(star?'별':agent.gear[i]),cost=armor?.cost??(star?150:agent.economy[i].cost);
+    return '<aside class="weapon-detail"><small>'+(armor?'방어구':'스킬')+'</small><h2>'+name+'</h2><b>₡ '+cost+'</b><p>'+(armor?
+      (id==='regen'?'피해를 먼저 흡수합니다. 피해를 멈추면 예비 보호막을 사용해 회복합니다.':'받는 피해의 일부를 보호막이 흡수합니다.'):'')+
+      (slot?escape(star?'별을 설치한 후 스킬로 활성화합니다.':agent.info[i]):'')+'</p>'+(armor?'<p>보호막 '+armor.amount+(armor.pool?' · 예비 '+armor.pool:'')+'</p>':'')+'</aside>';
+  }
+  const w=WEAPONS[id]??WEAPONS.vandal;
+  const stat=(tag,v)=>'<div><dt>'+tag+'</dt><dd>'+v+'</dd></div>';
+  return '<aside class="weapon-detail"><small>'+w.type+'</small><h2>'+w.name+'</h2><b>₡ '+w.cost.toLocaleString()+'</b><img src="'+w.icon+'" alt=""><h3>주 공격</h3><dl>'+
+    stat('발사 방식',w.auto?'자동':'반자동')+stat('발사 속도',(1/w.interval).toFixed(2)+' 발/초')+
+    stat('장착 시간',w.equip+'초')+stat('재장전 시간',w.reload+'초')+stat('탄창 / 예비탄',w.size+' / '+w.reserve)+
+    stat('초탄 오차',w.accuracy+'°')+(w.ads?stat('조준 배율',w.ads.zoomMultiplier+'×')+stat('조준 초탄 오차',Math.max(0,w.ads.firstBulletAccuracy)+'°'):'')+
+    '</dl><h3>피해량</h3><table><thead><tr><th>부위</th>'+w.damageRanges.map(r=>'<th>'+r.rangeStartMeters+'–'+r.rangeEndMeters+' m</th>').join('')+'</tr></thead><tbody>'+
+    [['머리','headDamage'],['몸통','bodyDamage'],['다리','legDamage']].map(([name,key])=>'<tr><th>'+name+'</th>'+w.damageRanges.map(r=>'<td>'+Math.round(r[key])+'</td>').join('')+'</tr>').join('')+'</tbody></table></aside>';
 }
-export function armory(p, id, free) {
-  const categories = ['Pistols', 'SMGs', 'Shotguns', 'Rifles', 'Sniper Rifles', 'Heavy Weapons'];
-  const groups = categories
-    .map((category) => {
-      const guns = Object.entries(WEAPONS)
-        .filter(([, w]) => w.category === category)
-        .sort((a, b) => a[1].cost - b[1].cost);
-      return (
-        '<div class="weapon-group"><h3>' +
-        guns[0][1].type +
-        '</h3>' +
-        guns
-          .map(
-            ([key, w]) =>
-              '<button data-inspect="' +
-              key +
-              '" data-buy="' +
-              key +
-              '" class="gun-card" aria-disabled="' +
-              (!free && p.credits < w.cost) +
-              '"><img src="' +
-              w.icon +
-              '" alt=""><span>' +
-              w.name +
-              '<small>' +
-              w.cost.toLocaleString() +
-              ' ₡</small></span></button>',
-          )
-          .join('') +
-        '</div>'
-      );
-    })
-    .join('');
-  return (
-    '<header class="sheet-head"><div><span class="eyebrow">' +
-    (free ? '사격장 / 장비' : '구매 단계') +
-    '</span><h2>구매 메뉴</h2></div><b>' +
-    (free ? '∞' : p.credits) +
-    ' ₡</b>' +
-    btn('back-game', '닫기 [B]') +
-    '</header><div class="armory"><div class="weapon-grid">' +
-    groups +
-    '</div><div id="gun-details">' +
-    gunDetail(id) +
-    '</div></div>' +
-    '<div class="equipment-row">' +
-    Object.entries(ARMOR)
-      .map(([key, v]) => '<button data-buy="' + key + '">' + v.name + ' · ' + v.cost + ' ₡</button>')
-      .join('') +
-    (p.agent==='아스트라'?'<button data-buy="skill-0">별 '+p.stars+'/5 · 150 ₡</button>':AGENTS[p.agent].gear
-      .slice(0, 3)
-      .map(
-        (n, i) =>
-          '<button data-buy="skill-' +
-          i +
-          '">' +
-          SLOTS[i] +
-          ' ' +
-          n +
-          ' · ' +
-          (AGENTS[p.agent].economy[i].cost ? '충전 ' + AGENTS[p.agent].economy[i].cost + ' ₡' : '기본 스킬') +
-          '</button>',
-      )
-      .join('')) +
-    '</div>'
-  );
+export function armory(p,id,free,allies=[]){
+  const credits=v=>'₡ '+Math.floor(v??0).toLocaleString(),owner=AGENTS[p.agent];
+  const card=(key,name,cost,art,owned,label)=>'<button data-buy="'+key+'" data-inspect="'+key+'" class="store-card'+(owned?' owned':'')+'" aria-disabled="'+(!free && cost>p.credits)+'">'+art+
+    '<span>'+name+'<small>'+(label??(owned?'보유 중':credits(cost)))+'</small></span></button>';
+  const header=text=>'<h3 class="store-heading">'+text+'</h3>';
+  function group(category){
+    const entries=Object.entries(WEAPONS).filter(([,w])=>w.category===category).sort((a,b)=>a[1].cost-b[1].cost);
+    return '<section class="store-group">'+header(entries[0][1].type)+entries.map(([key,w])=>card(key,w.name,w.cost,'<img src="'+w.icon+'" alt="">',Object.values(p.kit).some(item=>item?.id===key))).join('')+'</section>';
+  }
+  function portrait(a,me){return '<div class="store-player'+(me?' self':'')+'"><img src="'+AGENTS[a.agent].icon+'" alt=""><div><strong>'+escape(a.name??a.agent)+'</strong><b>'+credits(a.credits)+'</b></div></div>';}
+  const abilities=p.agent==='아스트라'?card('skill-0','별',150,'<img src="'+skillIcon(p.agent,0)+'" alt="">',p.stars>=5,p.stars+'/5 · ₡ 150'):
+    owner.gear.slice(0,3).map((n,i)=>{const e=owner.economy[i],nHeld=Math.min(p.charges[i],e.max);return card('skill-'+i,n,e.cost,'<img src="'+skillIcon(p.agent,i)+'" alt="">',nHeld>=e.max,nHeld+'/'+e.max+(e.cost?' · '+credits(e.cost):' · 기본'));}).join('');
+  return '<header class="store-top"><h2>구매 메뉴</h2>'+btn('back-game','닫기 [B]')+'</header><div class="store-layout"><aside class="store-team">'+portrait(p,true)+
+    (free?'<small>자유 구매</small>':'')+allies.map(a=>portrait(a,false)).join('')+'</aside><div class="store-catalog"><div class="store-columns">'+
+    [['Pistols'],['SMGs','Shotguns'],['Rifles'],['Sniper Rifles','Heavy Weapons']].map(col=>'<div class="store-column">'+col.map(group).join('')+'</div>').join('')+
+    '<div class="store-column"><section class="store-group">'+header('방어구')+Object.entries(ARMOR).map(([k,v])=>card(k,v.name,v.cost,'<i class="store-shield '+k+'"></i>',p.armorType===k && p.shield>0)).join('')+'</section></div></div>'+
+    header('스킬')+'<div class="store-abilities">'+abilities+'</div></div><div id="gun-details">'+gunDetail(id,p)+'</div></div>';
 }
 import skinSources from './skin-sources.json' with {type:'json'};
 export function collection(gun, equipped, options = {},agent='제트') {

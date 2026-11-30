@@ -13,6 +13,85 @@ import {skinArticulation} from './skin-articulation.js';
 import {finisher} from './skin-performance.js';
 import {collection} from './interface.js';
 
+import {collectionCamera} from './collection-camera.js';
+import {collectionArms} from './collection-arms.js';
+
+test('collection lens keeps the stock, loose magazine and fingertips within a resized preview',()=>{
+  const scene=new T.Scene(),rig=new T.Group(),weapon=new T.Group();
+  scene.add(rig,weapon);
+  function joint(parent,name,x,y,z){
+    const bone=new T.Bone();
+    bone.name=name;bone.position.set(x,y,z);parent.add(bone);
+    return bone;
+  }
+  const hand=joint(rig,'R_Hand',.2,.1,.12);
+  const finger=joint(hand,'R_Index3',-.08,-.03,0);
+  joint(weapon,'Trigger',0,0,0);const tip=joint(weapon,'MuzzlePoint',-.76,0,0);
+  const body=new T.Mesh(new T.BoxGeometry(1.32,.14,.09));
+  body.position.x=-.13;
+  const magazine=new T.Mesh(new T.BoxGeometry(.12,.28,.06));
+  weapon.add(body,magazine);
+  function pose(t){
+    weapon.rotation.y=.85*Math.sin(t*Math.PI*2);
+    weapon.rotation.z=.29*Math.cos(t*Math.PI*2);
+    magazine.visible=t>.2 && t<.8;
+    magazine.position.set(.13,-.2-.45*Math.sin(t*Math.PI),.18);
+    hand.position.y=.1+.27*Math.sin(t*Math.PI*2);
+  }
+  const frame=collectionCamera({scene,rig,weapon},pose,1);
+  function inFrame(p,camera){
+    p.project(camera);
+    assert(Math.abs(p.x)<.94 && Math.abs(p.y)<.94 && p.z>-1 && p.z<1);
+  }
+  for(const t of [.07,.212,.43,.747,.94]){
+    pose(t);
+    for(const aspect of [.82,16/9,3.8]){
+      const camera=frame(aspect,t);
+      for(const mesh of [body,magazine].filter(m=>m.visible)){
+        const vertices=mesh.geometry.attributes.position;
+        for(let i=0;i<vertices.count;i++)inFrame(new T.Vector3().fromBufferAttribute(vertices,i).applyMatrix4(mesh.matrixWorld),camera);
+      }
+      for(const bone of [finger,tip])inFrame(bone.getWorldPosition(new T.Vector3()),camera);
+    }
+  }
+});
+
+test('collection arm framing preserves wrist contact, finger orientation and articulated segment lengths',()=>{
+  const rig=new T.Group(),weapon=new T.Group();
+  rig.add(weapon);
+  for(const [i,side] of ['L','R'].entries()){
+    let parent=rig;
+    for(const [name,x,y,z] of [['Clavicle',i*.32-.16,-.36,.33],['Shoulder',.02,-.02,0],['Elbow',0,-.15,-.26],['Hand',0,.19,-.18],['Middle3',0,.01,-.06]]){
+      const bone=new T.Bone();
+      bone.name=side+'_'+name;bone.position.set(x,y,z);parent.add(bone);parent=bone;
+    }
+  }
+  const camera=new T.PerspectiveCamera(55,1.6,.01,20);
+  camera.position.set(-.6,.45,1.2);camera.lookAt(0,-.22,0);camera.updateMatrixWorld();
+  const get=(side,name)=>rig.getObjectByName(side+'_'+name);
+  const world=bone=>bone.getWorldPosition(new T.Vector3());
+  const arms=collectionArms(rig,weapon);
+  const original=new Map();
+  rig.traverse(bone=>original.set(bone,{local:bone.position.clone(),rot:bone.quaternion.clone(),world:world(bone),axis:bone.getWorldQuaternion(new T.Quaternion())}));
+  arms.pose(camera);
+  for(const side of ['L','R']){
+    for(const label of ['Hand','Middle3']){
+      const bone=get(side,label);
+      assert(world(bone).distanceTo(original.get(bone).world)<1e-6);
+      assert(bone.getWorldQuaternion(new T.Quaternion()).angleTo(original.get(bone).axis)<1e-6);
+    }
+    for(const [a,b] of [['Shoulder','Elbow'],['Elbow','Hand']]){
+      const upper=get(side,a),lower=get(side,b);
+      assert(Math.abs(world(upper).distanceTo(world(lower))-original.get(upper).world.distanceTo(original.get(lower).world))<1e-6);
+    }
+  }
+  arms.restore();
+  for(const [bone,previous] of original){
+    assert(bone.position.equals(previous.local));assert(bone.quaternion.equals(previous.rot));
+  }
+});
+
+
 test('each unlocked catalog finisher draws native geometry and releases it when interrupted',()=>{
   let count=0;
   for(const items of Object.values(catalogue))for(const item of items){

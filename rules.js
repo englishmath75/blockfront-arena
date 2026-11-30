@@ -32,7 +32,7 @@ Object.assign(WEAPONS.blades, { auto: true, interval: 1 / 6, equip: 0.5, recoil:
 export const AGENTS = catalog.agents;
 export const SLOTS = ['C', 'Q', 'E', 'X'];
 export const SHIELD = { name: '중형 보호막', cost: 1000, amount: 50 };
-export const ARMOR = { light: { name: '경형 보호막', cost: 400, amount: 25 }, heavy: SHIELD };
+export const ARMOR = { light: { name: '경형 보호막', cost: 400, amount: 25 }, regen:{name:'재생형 보호막',cost:650,amount:25,pool:50}, heavy: SHIELD };
 const clamp = (n, lower, upper) => Math.max(lower, Math.min(upper, n));
 export function velocityStep(vx, vz, dx, dz, speed, dt) {
   const moving = Boolean(dx || dz);

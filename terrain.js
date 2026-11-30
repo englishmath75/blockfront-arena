@@ -1,3 +1,4 @@
+import {rangeBlocks} from './range-layout.js';
 import {unpack} from './compressed.js';
 import { MAP_NAME, MAPS, CELL, HALF, SIZE, open, isCover, center, cell, areas } from './arena.js';
 
@@ -139,6 +140,8 @@ export function buildTerrain(data) {
       );
     }
     for (const n of areas) landings.set(keyOf(n), spawn(n.x, n.z, n.groundY ?? n.y));
+  } else if(MAP_NAME==='사격장'){
+    for(const b of rangeBlocks())add(b);
   } else {
     for (let z = 0; z < SIZE; z++)
       for (let x = 0; x < SIZE; x++) {

@@ -709,7 +709,7 @@ canvas#crosshair {width:160px;height:160px;translate:-50% -50%;pointer-events:no
 .reticle-preview {display:flex;align-items:center;gap:14px}
 .reticle-preview canvas {width:78px;height:78px;background:#2b3940;border:1px solid #607078}
 #crosshair-code {width:100%;padding:.55rem;background:#17262c;color:white;border:1px solid #708486}
-#weapon-turntable {height:clamp(235px,38vh,440px);width:100%;background:radial-gradient(ellipse at 50% 60%,#31444f,#15212b 70%);cursor:grab}
+#weapon-turntable {height:clamp(260px,46vh,520px);width:100%;background:radial-gradient(ellipse at 50% 60%,#31444f,#15212b 70%);cursor:grab}
 #weapon-turntable canvas {width:100%;height:100%;touch-action:none;display:block}
 #weapon-turntable:active {cursor:grabbing}
 .skin-reference {margin-left:1em;color:#a5e9df}

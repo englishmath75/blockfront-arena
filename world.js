@@ -1,3 +1,4 @@
+import {drawRange} from './range-scenery.js';
 import { triangleTerrain } from './triangle-terrain.js';
 import { terrainFeedback } from './terrain-feedback.js';
 import {domeBoundary} from './deployed-fields.js';
@@ -164,8 +165,9 @@ export function createWorld(canvas, data) {
 
   const roof = tint('#a66b50', true),
     metal = tint('#667881', true);
-  let scenery;
-  if (data?.visual) scenery=drawScenery(scene,data.visual,data.texture,software || !renderer.extensions.has('WEBGL_multi_draw'));
+  let scenery,rangeHall;
+  if(range)rangeHall=drawRange(scene,structure,put);
+  else if (data?.visual) scenery=drawScenery(scene,data.visual,data.texture,software || !renderer.extensions.has('WEBGL_multi_draw'));
   else
     for (const b of structure.boxes) {
       const mat =
@@ -244,20 +246,6 @@ export function createWorld(canvas, data) {
   updateMechanisms();
 
   for (const site of SITES) site.y = structure.spawn(site.x, site.z, site.groundY ?? 0).y;
-  if (range) {
-    const steel = material('#516770'),
-      brick = material('#aa7255'),
-      paint = solid('#d5b980');
-    for (const x of [-19, 19])
-      for (let z = -23; z <= 23; z += 6) {
-        put(brick, x, 3.2, z, 1.2, 6.4, 1.2);
-        put(steel, x, 6.15, z, 1.55, 0.4, 1.55);
-        put(steel, x * 0.5, 6.65, z, 19.1, 0.35, 0.45);
-      }
-    for (let x = -13; x <= 13; x += 3.25) put(paint, x, 0.012, 12, 0.07, 0.02, 4.8);
-    for (const z of [12, 3, -7, -17]) put(paint, 0, 0.016, z, 27, 0.02, 0.08);
-    for (let x = -12; x <= 12; x += 3) put(terrain.timber, x, 1.5, -22, 2.95, 3, 0.75);
-  }
   const dummy = new T.Object3D();
   for (const [mat, list] of batches) {
     const group = new T.InstancedMesh(block, mat, list.length);
@@ -289,6 +277,14 @@ export function createWorld(canvas, data) {
     const update=g.updateMatrixWorld;
     g.updateMatrixWorld=function(force){if(this.visible)update.call(this,force)};
     g.add(torso, head);
+    if(target){
+      const armour=material('#a66b50'), frame=material('#515c65'), lamp=solid('#ff775b');
+      g.add(mesh(armour,0,1.18,-.01,.49,.30,.34),mesh(frame,0,1.62,.12,.32,.13,.15),mesh(lamp,0,1.62,.205,.21,.042,.02));
+      for(const side of [-1,1]){
+        g.add(mesh(armour,side*.30,1.27,0,.19,.19,.21),mesh(frame,side*.34,1.02,.02,.12,.35,.12),
+          mesh(armour,side*.30,.83,.11,.155,.23,.14),mesh(frame,side*.14,.35,.02,.13,.47,.15));
+      }
+    }
     const legs = [-0.125, 0.125].map((x) => {
       const o = new T.Mesh(new T.CapsuleGeometry(0.086, 0.46, 3, 10), dark);
       o.position.set(x, 0.34, 0);
@@ -489,6 +485,7 @@ export function createWorld(canvas, data) {
   }
   return {
     structure,
+    rangeHall,
     mechanisms,
     updateMechanisms,
     frameBudget,gpuReady,submitted,

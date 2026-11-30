@@ -468,7 +468,7 @@ export async function warmWorldProps(world,skills,isCurrent){
   }
 }
 
-export function firstPerson() {
+export function firstPerson({collection=false}={}) {
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(48, 1, 0.007, 12);
   lightViewmodel(scene);
@@ -489,6 +489,7 @@ export function firstPerson() {
     model.armMixer.stopAllAction();
     model.gunMixer.stopAllAction();
     model.strikeFx?.dispose();
+    for(const material of model.armMaterials.values())material.dispose();
     model.disposeSkin?.();
     model.weapon.userData.release?.();
     model.bow?.dispose();
@@ -554,7 +555,19 @@ export function firstPerson() {
     }
     const socket = rig.getObjectByName(spec.fp?.Bone ?? 'R_WeaponMaster');
     if (!socket) {disposeSkin?.();weapon.userData.release?.();return;}
-    sleeveEdges(rig);
+    const armMaterials=new Map();
+    if(collection){
+      // These meshes are shared with the game, whose cuff shader is tuned for
+      // its fixed eye. The collection poses the entire arm geometrically.
+      rig.traverse(node=>{
+        if(!node.isSkinnedMesh)return;
+        const copies=[node.material].flat().map(material=>{
+          if(!armMaterials.has(material))armMaterials.set(material,material.clone());
+          return armMaterials.get(material);
+        });
+        node.material=Array.isArray(node.material)?copies:copies[0];
+      });
+    }else sleeveEdges(rig);
     if(!native?.idle && skill && ['blast-pack','stealth-drone','spycam','trademark','cyber-cage','neural-theft','arc-rose','razorvine'].includes(item)){
       const box=boundsFor(g,weapon),span=box.getSize(new T.Vector3()),width=heldSpans[skill];
       const factor=width/Math.max(span.x,span.y,span.z,.001),center=box.getCenter(new T.Vector3());
@@ -579,7 +592,7 @@ export function firstPerson() {
           duration: h.duration,
         };
     }
-    if (!poses.idle) {disposeSkin?.();weapon.userData.release?.();return;}
+    if (!poses.idle) {for(const m of armMaterials.values())m.dispose();disposeSkin?.();weapon.userData.release?.();return;}
     scene.add(rig);
     const eye = rig.getObjectByName('Camera'),
       muzzle = muzzleSocket(weapon);
@@ -600,7 +613,7 @@ export function firstPerson() {
       gun === 'blades'
         ? Array.from({ length: 5 }, (_, i) => weapon.getObjectByName('Knife' + (i + 1)))
         : null;
-    state = { stamp, rig, weapon, eye, muzzle,beamTip:skill==='오버드라이브'?rig.getObjectByName('R_Index3'):null, spark, knives, disposeSkin, armMixer, gunMixer, poses,
+    state = { stamp, rig, weapon, armMaterials, eye, muzzle,beamTip:skill==='오버드라이브'?rig.getObjectByName('R_Index3'):null, spark, knives, disposeSkin, armMixer, gunMixer, poses,
       design:!skill && skin?.motionOn ? skinDesign(skin) : undefined,
       sharedClips:new Set(['inspect','equip','reload'].filter(tag=>actions[tag]?.arms===fallback[tag]?.arms && actions[tag]?.armFile===fallback[tag]?.armFile)),
       strikeFx:!skill && skin ? strikeVisual(weapon,gun,skin,muzzle) : null,
@@ -803,6 +816,8 @@ export function firstPerson() {
     },
     scene,
     cam,
+    get weapon(){return state?.weapon;},
+    get rig(){return state?.rig;},
   };
 }
 let lightMap;

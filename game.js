@@ -1,3 +1,5 @@
+import {defaultRange,rangeOptions,rangeSettings,skillSheet,rangeSwitch,setRangeTargets,targetX,targetZ} from './range-controls.js';
+import {course,advanceCourse} from './range-layout.js';
 import {mapSecrets,tricks,secretCatalog,discover,trackPreparation,prepared,claimRelic,findRelicPosition,traitLanding,traitReturn,recordDuel} from './secrets.js';
 import {drawRelic,secretChime} from './secret-effects.js';
 import {secretJournal} from './secret-journal.js';
@@ -607,7 +609,7 @@ function startRound() {
   for (const p of match.players) {
     if (p.down || match.round === 1 || swap) {
       p.kit = { secondary: ammoFor('classic'), melee: ammoFor('melee') };
-      p.shield = 0;
+      p.shield=0;p.armorType=null;p.regenPool=0;
     } else for (const item of Object.values(p.kit)) Object.assign(item, ammoFor(item.id));
     p.roundKills = 0;
     p.roundSecrets=[];p.duelKills=0;p.discovery=null;
@@ -675,7 +677,7 @@ function buildMatch(roster) {
   peers.reset();
   const members = roster ?? [
     { id: 'local', agent: agentId, team: 'blue' },
-    ...Array.from({ length: mode === 'range' ? 5 : 0 }, (_, i) => ({
+    ...Array.from({ length: mode === 'range' ? 10 : 0 }, (_, i) => ({
       id: 'plate' + i,
       team: 'amber',
       agent: '제트',
@@ -703,7 +705,7 @@ function buildMatch(roster) {
   startRound();
   if (practice()) {
     Object.assign(match.player, {
-      ...(mode === 'range' ? { x: 0, y: 0, z: 15, yaw: 0 } : {}),
+      ...(mode === 'range' ? { x: 0, y: 0, z: 16.35, yaw: 0 } : {}),
       kit: { primary: ammoFor('vandal'), secondary: ammoFor('classic'), melee: ammoFor('melee') },
       selected: 'primary',
     });
@@ -720,36 +722,57 @@ function buildMatch(roster) {
       rangeAppearance = null;
       rangeWeapon = null;
     }
-    match.players
-      .slice(1)
-      .forEach((p, i) => Object.assign(p, { x: (i - 2) * 3, z: -1 - Math.abs(i - 2) * 2, yaw: pi }));
+    if(mode==='range'){
+      match.range=defaultRange();setRangeTargets(match,true);
+    }
   }
 }
-function advanceTarget(hit) {
-  const t = match.trial;
-  if (!t) return;
-  if (hit) t.score++;
-  const targets = match.players.filter((p) => p.target);
-  if (t.count === 30) {
-    match.trial = null;
-    targets.forEach((p) => {
-      p.down = false;
-      p.hp = 100;
-    });
-    announce('사격 시험 완료 · ' + t.score + ' / 30', 10);
-    return;
+function advanceTarget(hit){
+  const t=match.trial;if(!t)return;
+  if(hit)t.score++;
+  if(t.count===t.goal){
+    match.trial=null;match.lastRangeScore=t.score;
+    setRangeTargets(match,false);
+    announce('사격 시험 완료 · '+t.score+' / '+t.goal+' · '+(now-t.start).toFixed(1)+'초',8);return;
   }
   t.count++;
-  t.next = now + [3, 1.5, 0.9][match.level ?? 0];
-  const index = (t.count * 3 + Math.floor(t.count / 5)) % targets.length;
-  targets.forEach((p, i) => {
-    p.down = i !== index;
-    p.hp = 100;
-  });
+  t.next=match.range.drill?Infinity:now+[2,1,.5][match.range.speed];
+  const targets=match.players.filter(p=>p.target);
+  const next=(t.last+1+Math.floor(Math.random()*(targets.length-1)))%targets.length;t.last=next;
+  for(const p of targets)Object.assign(p,{down:p.i!==next,hp:100,shield:match.range.armor?50:0,x:targetX(p.i),z:targetZ(p.i)});
 }
-function startTrial() {
-  match.trial = { count: 0, score: 0 };
+function rangeAction(s){
+  if(s.id==='target-point'){world.rangeHall.strike(s.x,s.y);return;}
+  if(s.id.startsWith('distance-')){world.rangeHall.setDistance(Number(s.id.slice(9)));return;}
+  if(s.id==='bell'){world.rangeHall.ring(now);secretChime(audio,volumeFor('effects'));return;}
+  if(s.id.startsWith('sens-')){
+    const step=s.id.includes('fine')?.01:.1;
+    settings.sens=Math.round(Math.max(.1,Math.min(3,settings.sens+(s.id.endsWith('up')?step:-step)))*100)/100;
+    savePreferences();announce('마우스 감도 '+settings.sens.toFixed(2));return;
+  }
+  if(s.id==='reset'){
+    match.course=null;Object.assign(match.player,{x:-19,y:0,z:28.7,vx:0,vy:0,vz:0,yaw:0});announce('점프 코스 초기화');return;
+  }
+  if(s.id==='practice'){
+    const turnOn=!!match.trial||!match.practiceActive;
+    match.trial=null;match.lastRangeScore=0;setRangeTargets(match,turnOn);return;
+  }
+  if(match.trial){match.trial=null;setRangeTargets(match,false);return;}
+  setRangeTargets(match,false);
+  match.trial={goal:[30,50,100][match.range.drill],count:0,score:0,last:0,start:now};
   advanceTarget(false);
+}
+function changeRangeAgent(id){
+  const old=match.player;
+  const p=actor({id:old.id,team:old.team,agent:id},old.i);
+  p.kit={...old.kit};delete p.kit.special;respawn(p);
+  Object.assign(p,{x:old.x,y:old.y,z:old.z,yaw:old.yaw,pitch:old.pitch,credits:old.credits,shield:old.shield,armorType:old.armorType,regenPool:old.regenPool,kills:old.kills,
+    selected:p.kit[old.selected]?old.selected:'primary',charges:[99,99,99,99],ult:AGENTS[id].economy[3].points,preview:old.preview});
+  for(const d of match.devices)if(d.owner===old.id)d.end=now;
+  match.arrows=match.arrows.filter(a=>a.owner!==old.id);
+  old.model.animate?.dispose?.();old.model.g.removeFromParent();
+  match.players[match.players.indexOf(old)]=p;match.player=p;if(match.core.carrier===old)match.core.carrier=p;
+  agentId=id;
 }
 function clearMatch() {
   if (!match) return;
@@ -793,7 +816,9 @@ function move(p, dx, dz) {
     if (!delta) continue;
     const x = p.x + (axis === 'x' ? delta : 0),
       z = p.z + (axis === 'z' ? delta : 0);
-    const feet=stepHeight(world,x,z,p.y,grounded(p),p.height,floorAt,x-p.x,z-p.z);
+    const onFloor=grounded(p);
+    const stair=mode==='range' && x>17 && x<22 && z>-4.8 && z<9.8 && p.y<=.01;
+    const feet=stair && onFloor?Math.max(p.y,floorAt(x,z,p.y+.29,.281)):stepHeight(world,x,z,p.y,onFloor,p.height,floorAt,x-p.x,z-p.z);
     if (!world.intersects(x, z, feet, 0.28, match.devices, p.height + 0.12)) {
       p[axis] += delta;
       p.y = feet;
@@ -803,6 +828,10 @@ function move(p, dx, dz) {
 function environmentDeath(p) {
   if (practice()) {
     respawn(p);
+    if(mode==='range' && p.local){
+      const point=match.course && match.course.end==null?course[match.course.save]:{x:0,y:0,z:16.35};
+      Object.assign(p,{x:point.x,y:point.y,z:point.z,yaw:0});
+    }
     return;
   }
   p.down = true;
@@ -1081,6 +1110,7 @@ function eliminate(p, attacker, attack) {
     p.hp = 100;
     attacker.kills++;
     if (match.trial) advanceTarget(true);
+    else p.shield=match.range.armor?50:0;
     return;
   }
   p.down = true;
@@ -1131,7 +1161,8 @@ function hurt(p, amount, attacker, attack) {
   damageCredit(p,attacker,now);
   if (attacker && attacker !== p) p.lastAttacker = { id: attacker.id, at: now };
   amount *= p.vulnerable > now ? 2 : 1;
-  const absorbed = Math.min(p.shield, Math.round(amount * 0.66));
+  const absorbed=Math.min(p.shield,p.armorType==='regen'?amount:Math.round(amount*.66));
+  if(p.armorType==='regen')p.regenAt=now+3;
   p.shield -= absorbed;
   p.hp = Math.max(0, p.hp - (amount - absorbed));
   p.tag = now + 0.28;
@@ -1288,7 +1319,7 @@ function shoot(p, alt = false, follow = false) {
   const count = pattern?.count ?? 1;
   const combo = blade ? 6 - item.mag : 1;
   if (adsBurst && !follow) p.burstRemaining = Math.min(stats.ads.burstCount, item.mag) - 1;
-  item.mag -= count;
+  if(!(p.local && mode==='range' && match.range?.infinite && !['blades','headhunter','tour'].includes(item.id)))item.mag-=count;
   if (p.local && p.inspectUntil > now) stopAnimationAudio();
   const attack = (p.strike = { weapon: item.id, alt, combo, at: now, ends: [] });
   p.inspectUntil = 0;
@@ -1323,6 +1354,7 @@ function shoot(p, alt = false, follow = false) {
     .clone()
     .add(vec(0, -0.11, 0))
     .toArray();
+  let hitSwitch=false;
   for (let pellet = 0; pellet < pellets; pellet++) {
     const spin = Math.random() * 2 * pi,
       cone = shell && !burstDist ? 0 : Math.sqrt(Math.random()) * spread;
@@ -1359,6 +1391,14 @@ function shoot(p, alt = false, follow = false) {
         drone = o;
         nearest = dist;
         hit = null;
+      }
+    }
+    if(mode==='range' && p.local){
+      const sw=rangeSwitch(line,nearest,world.rangeHall.distance);
+      if(sw){
+        attack.ends.push(line.at(sw.d,vec(0,0,0)).toArray());
+        if(!hitSwitch || sw.id==='target-point')rangeAction(sw);
+        hitSwitch=true;continue;
       }
     }
     if (drone) {
@@ -3248,6 +3288,17 @@ function step(dt) {
   world.clearEffects(now);
   if (match.phase === 'ended') return;
   if (match.trial && now >= match.trial.next) advanceTarget(false);
+  if(mode==='range'){
+    const t=match.trial;
+    world.rangeHall.update({score:t?.score??match.lastRangeScore??0,left:t?t.goal-t.count+1:0},now);
+    if(match.range.strafe)for(const bot of match.players)if(bot.target && !bot.down)bot.x=targetX(bot.i)+Math.sin(now*2.1+bot.i*1.7)*1.25;
+    const before=match.course?.index;
+    match.course=advanceCourse(match.course,match.player,now);
+    if(before!==match.course?.index){
+      const c=match.course;if(c.end!=null){announce('종탑 도착 · '+(c.end-c.at).toFixed(2)+'초',10);world.rangeHall.ring(now);secretChime(audio,volumeFor('effects'));}
+      else if(course[c.index].checkpoint)announce(c.index?'체크포인트 저장':'점프 코스 시작',2);
+    }
+  }
   if (isGuest()) {
     match.player.ads = ads;
     if(!match.player.pilot)peers.advance(match.player,keys,dt,performance.now(),walk);
@@ -3317,6 +3368,9 @@ function step(dt) {
     if(p.evolveAt && now>=p.evolveAt){p.evolveAt=0;if(!p.down){p.evolution=true;p.stimUntil=now+3600;evolutionCleanse(p);}}
     if(p.evolution && !p.down)p.hp=Math.min(100,p.hp+dt*5);
     while(p.starReturns?.length && p.starReturns[0]<=now){p.starReturns.shift();p.stars=Math.min(5,p.stars+1);}
+    if(p.armorType==='regen' && !p.down && p.regenPool>0 && now>=(p.regenAt??0) && p.shield<25){
+      const n=Math.min(12.5*dt,25-p.shield,p.regenPool);p.shield+=n;p.regenPool-=n;
+    }
     if (p.target) continue;
     if(p.rocketUntil && p.rocketUntil<=now){
       p.rocketUntil=0;
@@ -4216,6 +4270,12 @@ function drawBase() {
     }
   }
   siteLabels();
+  if(MAP_NAME==='사격장'){
+    mapInk.strokeStyle='#72b8ab';mapInk.lineWidth=1.7;mapInk.beginPath();
+    course.forEach((q,i)=>i?mapInk.lineTo(mapPx(q.x),mapPx(q.z)):mapInk.moveTo(mapPx(q.x),mapPx(q.z)));mapInk.stroke();
+    mapInk.textAlign='center';mapInk.font='bold 9px sans-serif';mapInk.fillStyle='#f1e2bb';
+    for(const [x,z,label] of [[-17,-13,'종탑'],[-17,29,'출발'],[19.5,7,'지하'],[0,-4,'사격선']])mapInk.fillText(label,mapPx(x),mapPx(z));
+  }
   const ref = MAPS.find((m) => m.name === MAP_NAME);
   if (ref) {
     const icon = new Image();
@@ -4508,13 +4568,9 @@ function drawHud() {
             ? '맵 자유 연습 · B 무기 상점'
             : practice()
               ? match.trial
-                ? '사격 시험 ' + match.trial.count + '/30 · 명중 ' + match.trial.score
-                : '표적 ' +
-                  p.kills +
-                  '개 제거 · B 무기 · F2 난이도 ' +
-                  ['쉬움', '보통', '어려움'][match.level ?? 0] +
-                  ' · F3 사격 시험' +
-                  (currentSkin(p)?.family ? ' · F4 마무리' : '')
+                ? '사격 시험 ' + match.trial.count + '/' + match.trial.goal + ' · 명중 ' + match.trial.score
+                : match.course && match.course.end==null ? '점프 코스 '+match.course.index+' / '+(course.length-1)+' · '+(now-match.course.at).toFixed(1)+'초'
+                : 'F1 스킬 설명 · F2 요원 변경 · F3 사격장 설정 · B 상점'+(currentSkin(p)?.family?' · F4 마무리':'')
               : dm()
                 ? '데스매치 · ' + p.kills + ' / 40'
                 : core.carrier === p || (rush() && isAttack(p) && core.state === 'carried')
@@ -4691,7 +4747,7 @@ function show(target) {
     content =
       heading(playlist, mode === 'range' ? '사격장' : selectedMap) +
       '<div class="load-art" style="background-image:linear-gradient(90deg,#071420aa,transparent),url(/art/scene-' +
-      (MAPS.find((m) => m.name === selectedMap)?.slug ?? 'ascent') +
+      (mode==='range'?'range':MAPS.find((m) => m.name === selectedMap)?.slug ?? 'ascent') +
       '.webp)">' +
       (mode === 'range'
         ? '<strong>THE RANGE</strong>'
@@ -4715,7 +4771,10 @@ function show(target) {
       action('settings', '설정') +
       action('home', '로비로') +
       '</div><small>잠금 없이 플레이할 때는 방향키 또는 우클릭 드래그로 조준합니다.</small>';
-  if (target === 'shop') content = armory(match.player, selectedGun, practice() || dm());
+  if(target==='range-settings')content=rangeSettings(match.range);
+  if(target==='range-agents')content=heading('사격장','요원 변경')+agentCards(agentId)+'<div class="row">'+action('range-confirm','선택 확정',true)+action('back-game','취소')+'</div>';
+  if(mode==='range' && (target==='ready'||target==='pause'))content+='<p>사격선 앞의 시작·연습 판을 쏘세요. 뒤뜰 왼쪽의 발자국은 종탑으로, 사격선 오른쪽의 계단은 지하 사무실로 이어집니다.</p>';
+  if (target === 'shop') content = armory(match.player, selectedGun, practice() || dm(),match.players.filter(p=>p.team===match.player.team && p!==match.player));
   if (target === 'collection') content = collection(collectionGun, equipped, skinOptions,agentId);
   if (target === 'results')
     content =
@@ -4760,8 +4819,8 @@ function purchase(p, id) {
   const cost = free ? 0 : (armor?.cost ?? gun?.cost ?? ability?.cost);
   if (p.credits < cost) return;
   if (armor) {
-    if (p.shield >= armor.amount) return;
-    p.shield = armor.amount;
+    if(p.armorType===id && p.shield>=armor.amount && (!armor.pool || p.regenPool>=armor.pool))return;
+    p.armorType=id;p.regenPool=armor.pool??0;p.shield=armor.amount;
   } else if (skill) {
     const i = Number(skill[1]);
     if (p.charges[i] >= ability.max || ability.cost === 0) return;
@@ -4779,12 +4838,12 @@ function purchase(p, id) {
   p.credits -= cost;
 }
 function buy(id) {
-  if (Object.hasOwn(skinCatalog, id)) selectedGun = id;
+  selectedGun=id;
   command('buy', id);
   show('shop');
 }
 function releaseControls() {
-  voice.stop();
+  voice.stop();get('range-guide').hidden=true;
   keys.clear();
   ads = false;
   disarm();
@@ -4988,7 +5047,7 @@ const stateKeys =
 stateKeys.push(
   'foundSecrets','discovery','preparation','quietUntil',
   'updraftEnd','empress','shadowCast','refracting','refractArrival','lightRush','lightDir','dashArmed','dashTime','dashX','dashZ','soulTether','reviveAt','driftEntered','blastMotion','motionStamp','motionSeen','jumpHeld','ghost','lastInputAction','ads','zoomStep','drawDuration',
-  'scannedUntil','iceUntil','stepSurface','tether','tag','hinderedUntil','slowUntil','hasteUntil','reloadDuration',
+  'armorType','regenPool','scannedUntil','iceUntil','stepSurface','tether','tag','hinderedUntil','slowUntil','hasteUntil','reloadDuration',
   'lastCast',
   'jammedUntil',
   'detainedUntil',
@@ -5263,6 +5322,13 @@ menu.addEventListener('click', async (event) => {
     for(const btn of menu.querySelectorAll('[data-preview]'))btn.setAttribute('aria-pressed',String(btn===b));
     return;
   }
+  if(screen==='range-settings' && Object.hasOwn(rangeOptions,d.rangeOption)){
+    match.range[d.rangeOption]=Number(d.choice);match.trial=null;match.lastRangeScore=0;setRangeTargets(match,match.practiceActive);
+    show('range-settings');return;
+  }
+  if(d.action==='range-confirm' && screen==='range-agents'){
+    if(agentId!==match.player.agent)changeRangeAgent(agentId);closeShop();return;
+  }
   if(d.custom){command('custom',d.custom);show('settings');return}
   if (d.mode) {
     playlist = d.mode;
@@ -5308,6 +5374,7 @@ menu.addEventListener('click', async (event) => {
       void load();
       break;
     case 'range':
+      if(screen==='pause' && mode==='range' && match){agentId=match.player.agent;show('range-agents');break;}
       mode = 'range';
       selectDestination = 'range';
       notice = '';
@@ -5383,7 +5450,7 @@ function inspect(event) {
   const id = event.target.closest('button')?.dataset.inspect;
   if (id && id !== selectedGun) {
     selectedGun = id;
-    get('gun-details').innerHTML = gunDetail(id);
+    get('gun-details').innerHTML = gunDetail(id,match.player);
   }
 }
 menu.addEventListener('pointerover', inspect);
@@ -5415,6 +5482,10 @@ menu.addEventListener('change', (e) => {
 });
 window.addEventListener('keydown', (event) => {
   const code=inputCode(settings,event.code);
+  if(!event.repeat && (screen==='range-settings' && ['F3','Escape'].includes(code) || screen==='range-agents' && ['F2','Escape'].includes(code))){
+    event.preventDefault();closeShop();return;
+  }
+  if(!event.repeat && code==='Escape' && screen==='pause'){event.preventDefault();beginControls(unlocked);return;}
   if (screen === 'shop' && !event.repeat && ['KeyB', 'Escape'].includes(code)) {
     event.preventDefault();
     closeShop();
@@ -5450,9 +5521,12 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (code === 'KeyB' && !rush() && (practice() || dm() || match.phase === 'buy')) enterShop();
-  if (mode === 'range' && code === 'F3') {
-    event.preventDefault();
-    startTrial();
+  if(mode==='range' && code==='F1'){
+    event.preventDefault();const guide=get('range-guide');guide.innerHTML=skillSheet(match.player.agent);guide.hidden=false;return;
+  }
+  if(mode==='range' && (code==='F2'||code==='F3')){
+    event.preventDefault();releaseControls();paused=true;agentId=match.player.agent;
+    show(code==='F2'?'range-agents':'range-settings');return;
   }
   if (mode === 'range' && code === 'F4') {
     event.preventDefault();
@@ -5461,10 +5535,6 @@ window.addEventListener('keydown', (event) => {
       const target = match.players.find((o) => o.target && o.i === 2) ?? match.players[3];
       if (target) match.endFx = { family, theme:currentSkin(match.player)?.banner, x: target.x, y: target.y, z: target.z, at: now };
     }
-  }
-  if (mode === 'range' && code === 'F2') {
-    event.preventDefault();
-    match.level = ((match.level ?? 0) + 1) % 3;
   }
   if (code==='KeyF'){if(armedName()==='우주 장벽')command('astral-recall',{...cursor});else command('interact');}
   if (code === 'KeyR') {
@@ -5583,6 +5653,7 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('keyup', (event) => {
   const code=inputCode(settings,event.code);
   if(code==='KeyV'||code==='KeyU')voice.release(code==='KeyV'?'team':'party');
+  if(code==='F1')get('range-guide').hidden=true;
   if(code==='KeyX')pitDismissAt=0;
   if(heldRecall?.code===code){
     if(screen==='game' && performance.now()-heldRecall.start>=380)command('recall-tech',heldRecall.i);

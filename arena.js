@@ -1,3 +1,4 @@
+import {rangeFloor} from './range-layout.js';
 import siteMasks from './site-masks.json' with { type: 'json' };
 import maps from './maps.json' with { type: 'json' };
 export const MAPS = maps;
@@ -57,16 +58,16 @@ export function setArena(name) {
   spawnCache.clear();
   MAP_NAME = name;
   const map = maps.find((m) => m.name === name);
-  SIZE = map?.rows.length ?? 40;
+  SIZE = map?.rows.length ?? 56;
   CELL = map?.cell ?? 1.5;
   HALF = (SIZE * CELL) / 2;
   const rangeRows = () =>
     Array.from({ length: SIZE }, (_, z) =>
       Array.from({ length: SIZE }, (_, x) =>
-        x < 4 || x > 35 || z < 3 || z > 36 ? '#' : (x === 5 || x === 34) && z % 8 === 0 ? 'c' : '.',
+        rangeFloor(center(x),center(z)) ? '.' : '#',
       ).join(''),
     );
-  grid = connectedFloor(map?.rows ?? rangeRows());
+  grid = map ? connectedFloor(map.rows) : rangeRows();
   areas = (map?.nodes ?? []).map((n) => {
     const [x, z] = Number.isFinite(n.wx) ? [n.wx, n.wz] : nearest(n.x, n.z);
     return { ...n, x, z };
