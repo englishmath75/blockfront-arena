@@ -12,6 +12,8 @@ import {receiverParts} from './receiver-parts.js';
 import {skinArticulation} from './skin-articulation.js';
 import {finisher,referenceCues} from './skin-performance.js';
 import {skinImpacts} from './skin-impacts.js';
+import {gripContact} from './grip-contact.js';
+import {handlingTracks} from './handling-motion.js';
 import {bladeEdge} from './blade-edge.js';
 import {finishSignature,muzzleSignature,curveAt} from './skin-finish.js';
 import {inspectTake,suspendedGrip,receiverDisplay} from './signature-display.js';
@@ -222,6 +224,29 @@ test('recorded inspections respect the selected upgrade and displays animate and
     for(const t of [-.01,.25,.62,1.01]){root.userData.collectionUpdate('inspect',t,9+t);root.updateMatrixWorld(true);root.traverse(m=>assert(m.matrixWorld.elements.every(Number.isFinite)));}
     dispose();assert.equal(mount.children.length,0);
   }
+});
+
+test('finger pads follow the visible deformed skin and release a hidden magazine',()=>{
+  const rig=new T.Group(),weapon=new T.Group(),knuckle=new T.Bone(),tip=new T.Bone(),mag=new T.Bone();
+  knuckle.name='L_Index2';tip.name='L_Index3';tip.position.x=.02;
+  rig.add(knuckle,weapon);knuckle.add(tip);
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute([.3,0,0],3));
+  g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,0,0,0],4));g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0],4));
+  const mesh=new T.SkinnedMesh(g,new T.MeshStandardMaterial());weapon.add(mesh);mesh.add(mag);
+  mesh.bind(new T.Skeleton([mag]));const contact=gripContact(rig,weapon),neutral=knuckle.quaternion.clone();
+  contact.apply(.5);assert.equal(neutral.angleTo(knuckle.quaternion),0);contact.restore();
+  mag.position.set(-.277,.008,0);contact.apply(.5);assert(neutral.angleTo(knuckle.quaternion)>.02);contact.restore();
+  mesh.visible=false;contact.apply(.5);assert.equal(neutral.angleTo(knuckle.quaternion),0);
+});
+
+test('recorded handling moves the gun and player rig together in a collection pose',()=>{
+  const raw=catalogue.phantom.find(s=>s.banner==='spectrum'),skin=skinProfile(raw),tracks=handlingTracks('phantom',skin);
+  assert(tracks.capture.inspect.length>=60);
+  const rig=new T.Group(),weapon=new T.Group(),master=new T.Bone(),hand=new T.Bone();
+  hand.name='R_Hand';master.name='MasterWeapon';rig.add(hand,master);master.add(weapon);
+  const pose=skinArticulation(rig,weapon,'phantom',skin,{},{});
+  assert(pose.carriesPath('inspect'));pose.update('inspect',.43,10);
+  assert(master.position.length()>.02);pose.restore();assert(master.position.length()<1e-8);
 });
 
 test('the custom cell follows the support hand and disappears on interruption',()=>{

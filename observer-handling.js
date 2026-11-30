@@ -25,6 +25,8 @@ export function observerHandling(body,weapon,slot,skin,actions,clips,stats,inspe
       if(bone){fingers.push([bone,n,side==='L']);saved.push([bone,new T.Quaternion()]);}
     }
   }
+  const rightShoulder=body.getObjectByName('R_Shoulder');
+  if(rightShoulder)saved.push([rightShoulder,new T.Quaternion()]);
   const trigger=body.getObjectByName('R_Hand'),target=new T.Vector3(),grip=new T.Vector3();
   let modified=false,played;
   function restore(){
@@ -55,6 +57,13 @@ export function observerHandling(body,weapon,slot,skin,actions,clips,stats,inspe
       if(!design || !tracks?.[tag] || tag==='inspect' && skin.inspectOn===false)return;
       for(const [bone,q] of saved)q.copy(bone.quaternion);modified=true;
       sampleHandling(tracks[tag],t,values);fingerContact(design,swinging?(strike.alt?'heavy':'light'):tag,t,pressure);
+      const path=tracks.capture[tag];
+      if(path){
+        const at=t*(path.length-1),i=Math.floor(at),a=path[i],b=path[Math.min(i+1,path.length-1)],mix=at-i;
+        const x=T.MathUtils.lerp(a[0],b[0],mix),y=T.MathUtils.lerp(a[1],b[1],mix),roll=T.MathUtils.lerp(a[2],b[2],mix);
+        rightShoulder?.rotateY(x*.37);rightShoulder?.rotateX(-y*.39);
+        trigger?.rotateZ(roll*.45);
+      }
       trigger?.rotateZ(values[0]*.62);trigger?.rotateX(values[2]*.26);
       if(reach && magazine && tag==='reload'){
         magazine.getWorldPosition(target);support.getWorldPosition(grip);

@@ -760,7 +760,7 @@ export function firstPerson({collection=false}={}) {
         cam.position.z=aimPoint.z;
         cam.position.y=aimPoint.y+(gun==='headhunter'?.052:.083);
       }
-      const sample = !guided && !customCore && !skill && !premiumMotion(skin,tag) && sampleMotion(motionAction(skin, tag), ratio);
+      const sample = !guided && !customCore && !skill && !state.articulation?.carriesPath(tag) && !premiumMotion(skin,tag) && sampleMotion(motionAction(skin, tag), ratio);
       if (sample) {
         // The capture measures the foreground relative to the playfield. Move the first-person
         // camera only; movement, crosshair, and hit envelopes remain in world coordinates.

@@ -1,7 +1,8 @@
 import {skinDesign} from './skin-design.js';
 import { meleeTracks } from './melee-motion.js';
 import shapes from './grip-shapes.json' with { type: 'json' };
-import { motionAction,premiumMotion } from './weapon-motion.js';
+import {motionAction} from './weapon-motion.js';
+import {inspectPath} from './signature-display.js';
 import filmedPaths from './rig-paths.json' with { type:'json' };
 import { recordedAction } from './recorded-weapon.js';
 
@@ -84,7 +85,11 @@ export function handlingTracks(gun, skin) {
   return { equip:unlocked && design ? fit(custom?.equip??design.equip,'equip') : undefined, ...blade,
     inspect:fit(blade?.inspect??custom?.inspect??(unlocked && !theme.match(arcane) && !theme.match(kinetic) && design ? design.inspection : inspect[display]),'inspect'),
     reload:gun==='melee'?undefined:fit(custom?.reload??reload[load],'reload'),
-    capture:{inspect:filmedPaths[recordedAction(skin,'inspect')?.key]??premiumMotion(skin,'inspect')?.path,reload:filmedPaths[recordedAction(skin,'reload')?.key]??premiumMotion(skin,'reload')?.path},
+    capture:{
+      inspect:inspectPath(skin) ?? filmedPaths[recordedAction(skin,'inspect')?.key] ?? motionAction(skin,'inspect')?.path,
+      reload:filmedPaths[recordedAction(skin,'reload')?.key] ?? motionAction(skin,'reload')?.path,
+      equip:motionAction(skin,'equip')?.path,
+    },
     point:display==='trace', balance, grip };
 }
 

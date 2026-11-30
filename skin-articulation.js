@@ -67,6 +67,7 @@ export function skinArticulation(rig, weapon, gun, skin, actions, baseline) {
   const bladeAxis=new T.Vector3(),pinWorld=new T.Vector3();
   let pivoted=false,modified=false;
   return {
+    carriesPath(tag){return assembly.length>0 && !!tracks[tag] && !!tracks.capture[tag];},
     restore() {
       if(pivoted){weapon.position.copy(bladePosition);weapon.quaternion.copy(bladeRotation);pivoted=false;}
       if(!modified)return;

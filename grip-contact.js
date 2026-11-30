@@ -6,18 +6,26 @@ export function gripContact(rig,weapon){
   weapon.updateWorldMatrix(true,true);
   const inverse=weapon.matrixWorld.clone().invert(),local=new Matrix4(),v=new Vector3();
   const clouds=[];
-  weapon.traverseVisible(mesh=>{
-    if(!mesh.isMesh || ![mesh.material].flat().some(m=>m.visible) || mesh.userData.plate)return;
-    const attr=mesh.geometry.attributes.position;if(!attr)return;
-    const points=[];
-    for(let i=0;i<attr.count;i+=Math.max(1,Math.ceil(attr.count/100))){
-      points.push(v.fromBufferAttribute(attr,i).clone());
+  let candidates=0;
+  weapon.traverse(mesh=>{
+    if(!mesh.isMesh || mesh.isInstancedMesh || ![mesh.material].flat().some(m=>m.visible) || mesh.userData.plate)return;
+    const count=mesh.geometry.attributes.position?.count;
+    if(!count)return;
+    const parents=[];
+    for(let node=mesh;node && node!==weapon;node=node.parent){
+      if(node.name==='Muzzle burst'||node.name==='Blade sweep')return;
+      parents.push(node);
     }
-    if(points.length)clouds.push({mesh,points});
+    const step=Math.max(1,Math.ceil(count/100)),indices=[];
+    for(let i=0;i<count;i+=step)indices.push(i);
+    clouds.push({mesh,indices,parents});candidates+=indices.length;
   });
-  const all=clouds.reduce((n,c)=>n+c.points.length,0);
-  const stride=Math.max(1,Math.ceil(all/380));
-  const surface=new Float32Array(Math.ceil(all/stride)*3),q=new Quaternion(),turn=new Quaternion();
+  // Distribute a fixed contact budget once. Read each surviving vertex from
+  // the live pose so folding blades and skinned magazines carry their fingers.
+  let sample=0;
+  const stride=Math.max(1,Math.ceil(candidates/380));
+  for(const cloud of clouds)cloud.indices=cloud.indices.filter(()=>sample++%stride===0);
+  const surface=new Float32Array(Math.ceil(candidates/stride)*3),q=new Quaternion(),turn=new Quaternion();
   const from=new Vector3(),to=new Vector3(),current=new Vector3(),target=new Vector3(),toward=new Vector3();
   const digits=['Thumb','Index','Middle','Ring','Pinky'].flatMap(name=>['L','R'].flatMap(side=>{
     const knuckle=rig.getObjectByName(side+'_'+name+'2'), tip=rig.getObjectByName(side+'_'+name+'3');
@@ -32,11 +40,13 @@ export function gripContact(rig,weapon){
       if(!blend || !digits.length)return;
       weapon.updateWorldMatrix(true,true);
       inverse.copy(weapon.matrixWorld).invert();
-      let count=0,seen=0;
-      for(const {mesh,points} of clouds){
+      let count=0;
+      for(const {mesh,indices,parents} of clouds){
+        if(!indices.length || parents.some(node=>!node.visible))continue;
         local.multiplyMatrices(inverse,mesh.matrixWorld);
-        for(const point of points)if(seen++%stride===0)v.copy(point).applyMatrix4(local).toArray(surface,3*count++);
+        for(const index of indices)mesh.getVertexPosition(index,v).applyMatrix4(local).toArray(surface,3*count++);
       }
+      if(!count)return;
       changed=true;
       digits.forEach(({knuckle,tip},i)=>{
         saved[i].copy(knuckle.quaternion);

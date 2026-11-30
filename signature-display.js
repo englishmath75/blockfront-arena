@@ -1,4 +1,5 @@
 import * as T from 'three';
+import inspections from './inspect-gestures.json' with {type:'json'};
 
 const takes={
   '6c4315b8-4ff1-baaa-5aac-5790c7443353':['origin',3,6.7],
@@ -9,9 +10,11 @@ const takes={
 export function inspectTake(s){
   const t=takes[s?.id];return t&&s.level>=t[1]&&!(t[0]==='res' && s.variant)?t:undefined;
 }
+export function inspectPath(s){return inspectTake(s) && inspections[s.id]?.path;}
 const origin=s=>s?.banner==='origin'||s?.name==='오리진 초승달검';
 export function suspendedGrip(rig,weapon,skin){
-  if(!origin(skin) || !skin.motionOn)return;
+  if(!origin(skin))return controlGrip(rig,skin);
+  if(!skin.motionOn)return;
   const fingers=[];rig.traverse(b=>{
     if(b.isBone && /^[LR]_(Thumb|Index|Middle|Ring|Pinky)[123]$/.test(b.name))fingers.push({b,open:b.quaternion.clone(),before:new T.Quaternion()});
   });
@@ -30,6 +33,46 @@ export function suspendedGrip(rig,weapon,skin){
       for(const f of fingers){f.before.copy(f.b.quaternion);f.b.quaternion.slerp(f.open,open*.90);}
     }
   };
+}
+// The Spectrum player points and taps while the other fingers retain their grip.
+// The arcade controls move under opposing thumbs. Oni rolls into the left palm.
+function controlGrip(rig,skin){
+  const family=inspectTake(skin)?.[0];
+  if(!['spectrum','res','oni'].includes(family))return;
+  const bones=[];
+  for(const side of ['L','R'])for(const [digit,name] of ['Thumb','Index','Middle','Ring','Pinky'].entries()){
+    for(let phalanx=1;phalanx<=3;phalanx++){
+      const bone=rig.getObjectByName(side+'_'+name+phalanx);
+      if(bone)bones.push({bone,side,digit,phalanx,rest:new T.Quaternion()});
+    }
+  }
+  let active=false;
+  function pose(tag,t){
+    if(tag!=='inspect' || !Number.isFinite(t) || t<=0 || t>=1)return;
+    const window=(a,b,c,d)=>T.MathUtils.smoothstep(t,a,b)*(1-T.MathUtils.smoothstep(t,c,d));
+    const show=window(.12,.30,.70,.91),point=window(.21,.35,.59,.73);
+    const press=window(.19,.26,.34,.40)+window(.45,.52,.59,.68);
+    active=true;
+    for(const {bone,side,digit,phalanx,rest} of bones){
+      rest.copy(bone.quaternion);
+      const left=side==='L',weight=phalanx===1?1:phalanx===2?.76:.48;
+      let bend=0,splay=0;
+      if(family==='spectrum'){
+        if(!left && digit===1){bend=-.48*point+.21*press;splay=.10*point;}
+        else if(!left && digit===0)splay=-.17*show;
+        else if(left)bend=show*(digit===0?.06:.12);
+      }else if(family==='res'){
+        if(digit===0){bend=(left?-.14:.21)*press;splay=(left?.21:-.25)*show;}
+        if(digit===1)bend=left?.13*show:-.18*show+.12*press;
+        if(digit>1)bend=.08*show;
+      }else if(left){
+        bend=show*[.09,.02,.14,.18,.21][digit];
+        splay=(digit-2)*.035*show;
+      }
+      bone.rotateX(bend*weight);if(phalanx===1)bone.rotateZ(splay);
+    }
+  }
+  return {pose,restore(){if(active)for(const {bone,rest} of bones)bone.quaternion.copy(rest);active=false;}};
 }
 const lamp=new T.BoxGeometry(1,1,1),arc=new T.TorusGeometry(1,.045,5,28,Math.PI*1.6);
 const families=new Set(['spectrum','rgx11zpro','oni','res-knockout']);
